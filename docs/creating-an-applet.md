@@ -1,0 +1,179 @@
+# Creating an applet
+
+An applet is its own small repository that contains the framework as a git
+submodule. [applet-simple3d](https://github.com/VaitkusM/applet-simple3d) is a
+complete example in one source file; this page walks through the same steps.
+
+## 1. Set up the repository
+
+```sh
+mkdir my-applet && cd my-applet && git init -b main
+git submodule add https://github.com/VaitkusM/applet-framework extern/applet-framework
+cp extern/applet-framework/CMakePresets.json .
+mkdir src data
+```
+
+`CMakeLists.txt`:
+
+```cmake
+cmake_minimum_required(VERSION 3.24)
+project(my-applet LANGUAGES C CXX)
+
+set(AF_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(AF_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+add_subdirectory(extern/applet-framework)
+
+af_add_applet(my-applet
+  TITLE "My applet"          # page title
+  SOURCES src/main.cc
+  DATA data)                 # optional: files shipped with the applet
+```
+
+`af_add_applet` creates the program for the desktop presets and a complete
+static site in `build/web/dist/my-applet/` for the browser presets. It owns
+all Emscripten settings; an applet never needs linker flags of its own.
+Further options: `LIBS <targets>` links additional libraries, `FILES <files>`
+copies extra static files next to `index.html`.
+
+## 2. Write the applet
+
+`src/main.cc`:
+
+```cpp
+#include <af/af.hh>
+
+class MyApplet : public af::App {
+  // Once, when the window and the graphics context exist.
+  void setup() override {
+    if (auto file = af::platform::readData(AF_DATA_DIR, "model.obj"))
+      scene.add<af::MeshObject>(file->name, af::readMesh(file->data, "obj"));
+    fitView();
+  }
+
+  // Every frame: the user interface, written with Dear ImGui.
+  void gui() override {
+    if (!beginSidebar("My applet")) return;
+    af::panels::display(style);          // the standard display options
+    if (ImGui::Button("Fit")) fitView();
+    endSidebar();
+  }
+
+  // A file was dropped onto the applet (or named in the URL / on the command line).
+  void onFile(af::File file) override {
+    scene.clear();
+    scene.add<af::MeshObject>(file.name, af::readMesh(file.data, af::formatOf(file.name)));
+    fitView();
+  }
+
+  void onKey(ImGuiKey key) override {
+    if (key == ImGuiKey_W) style.wireframe = !style.wireframe;
+  }
+};
+
+AF_MAIN(MyApplet)
+```
+
+What the base class gives you:
+
+| Member | Purpose |
+|---|---|
+| `scene` | the objects that are drawn: `scene.add<af::MeshObject>(name, mesh)` etc. |
+| `view` | the main view and its camera (`view.camera.lookAlong(...)`, `fitView()`) |
+| `style` | how surfaces are shown: shading mode, wireframe, field, colour map, … |
+| `editor` | picking and dragging of handles (mesh vertices, control points) |
+| `beginSidebar()` / `endSidebar()` | a panel docked to the left for the controls |
+| `viewWidget(view, background, draw)` | a second view inside any ImGui window |
+| `status(message)` | a short message at the bottom of the view |
+| `requestRedraw()` | needed only when you change something outside the hooks |
+
+Hooks: `setup()`, `gui()`, `draw(renderer)` for custom drawing, `onKey(key)`,
+`onFile(file)`, `onEdit(object, handle)` after the user dragged a handle.
+
+### Scene objects
+
+| Class | Content | Handles the user can drag |
+|---|---|---|
+| `af::MeshObject` | triangle mesh, per-vertex scalar fields (`setField`), built-in fields `"mean"` and `"gauss"` | vertices (if `editableVertices`, while the wireframe is shown) |
+| `af::SurfaceObject` | NURBS / Bézier surface with its control net | control points |
+| `af::CurveObject` | NURBS curve with its control polygon | control points |
+| `af::LinesObject` | line segments and polylines | – |
+| `af::PointsObject` | points | – |
+
+Your own kind of content derives from `af::Object` and implements `bounds()`
+and `draw()`; see `PointsObject` in the framework's `app/src/scene.cc` for the
+smallest complete example.
+
+### Numerics
+
+`af_geom` (`#include <af/geom/geom.hh>`) contains meshes, mesh file formats,
+normals, discrete curvature and NURBS evaluation, all on
+[Eigen](https://eigen.tuxfamily.org) types (`af::Vec3` is `Eigen::Vector3d`).
+Eigen itself — dense and sparse linear algebra, decompositions, solvers — is
+available to every applet (`#include <Eigen/Sparse>` etc.) and is compiled
+with SIMD in the browser. Larger C or C++ libraries can be added as CMake
+targets and passed to `af_add_applet(... LIBS ...)`; give them the
+`af_flags` interface target so that they are compiled with the same exception
+and SIMD settings.
+
+### Making the applet scriptable
+
+Every applet understands the [built-in commands](scripting.md). To add your
+own, register it in `setup()`:
+
+```cpp
+af::commands().add("knot.set", "Set the knot type: {p, q}.",
+    [this](const af::Json& args, const af::Arrays&) {
+      setKnot(args.at("p"), args.at("q"));
+      requestRedraw();
+      return af::Reply{};
+    });
+```
+
+It is then callable from JavaScript, Python and Julia without further work.
+
+## 3. Build and run
+
+```sh
+cmake --preset native && cmake --build --preset native && ./build/native/my-applet
+
+source extern/applet-framework/tools/env.sh      # after tools/setup-emsdk.sh, once
+cmake --preset web && cmake --build --preset web
+python3 -m http.server -d build/web/dist/my-applet
+```
+
+## 4. Publish on GitHub Pages
+
+Add `.github/workflows/pages.yml`:
+
+```yaml
+name: Pages
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+jobs:
+  applet:
+    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@main
+    with:
+      applet: my-applet
+    permissions: { contents: read, pages: write, id-token: write }
+```
+
+and set the repository's Pages source to "GitHub Actions" (Settings → Pages,
+or `gh api -X POST repos/OWNER/my-applet/pages -f build_type=workflow`). Each
+push to `main` then tests the applet, builds it for the browser and publishes
+it at `https://OWNER.github.io/my-applet/`.
+
+To show it inside another web page, see [Embedding](embedding.md).
+
+## Tips
+
+- Develop with the desktop build (fast compile, a normal debugger); switch to
+  the browser build to check the result. Both run the same code.
+- To work on the framework and an applet together, configure the applet with
+  a local checkout instead of the submodule: write the `add_subdirectory` line
+  with a cache variable, as applet-simple3d does (`-DAF_FRAMEWORK_DIR=...`).
+- Keep the main thread responsive: there are no threads in the browser build.
+  Split long computations across frames, or lower the resolution while the
+  user drags.
+- Hooks must not throw (except `onFile`, whose exceptions are shown as a
+  status message). Catch errors where they occur and call `status()`.
