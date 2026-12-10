@@ -35,9 +35,16 @@ jobs:
         with:
           submodules: true        # one level: the framework fetches its own dependencies
       - name: Install build tools
+        # The package mirrors of the runners fail now and then: try three times.
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build xorg-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev
+          for attempt in 1 2 3; do
+            sudo apt-get update &&
+              sudo apt-get install -y ninja-build xorg-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev &&
+              exit 0
+            echo "Attempt $attempt failed; retrying in 20 s"
+            sleep 20
+          done
+          exit 1
       - name: Native build and tests
         run: |
           cmake --preset native
