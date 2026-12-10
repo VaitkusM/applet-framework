@@ -32,6 +32,7 @@ add_library(af STATIC
   src/edit.cc
   src/gpu.cc
   src/panels.cc
+  src/platform_common.cc
   src/renderer.cc
   src/scene.cc
   src/stb_impl.cc

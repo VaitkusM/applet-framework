@@ -3,7 +3,7 @@
 // The interaction follows the reference viewer:
 //   * Shift + click on a handle selects it and shows three axis arrows.
 //   * Shift + drag on an arrow moves the handle along that axis.
-//   * Ctrl + drag moves the handle in the screen plane.
+//   * Ctrl + drag (Cmd + drag on macOS) moves the handle in the screen plane.
 //   * Shift + click on empty space clears the selection.
 // With `clickSelects` set (useful on touch screens) a plain click or drag acts
 // like its Shift variant.

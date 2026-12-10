@@ -49,6 +49,12 @@ void saveFile(std::string_view name, std::string_view data);
 void fetch(std::string_view location, std::function<void(File)> done,
            std::function<void(std::string error)> failed);
 
+// Read a file shipped with the applet: `path` is relative to the DATA directory
+// given to af_add_applet(), e.g. readData(AF_DATA_DIR, "bunny.obj").  In the
+// browser the directory is packaged with the applet and mounted in memory, so
+// this is synchronous on both platforms.  Returns nothing if there is no such file.
+std::optional<File> readData(std::string_view dataDir, std::string_view path);
+
 // Called with every file dropped onto the window / canvas.
 void onDrop(std::function<void(File)> handler);
 

@@ -248,6 +248,26 @@ void App::registerCommands() {
     return reply;
   });
 
+  add("camera.project", "Map world {point} to the pixel {x, y, depth} of the main view (depth in [0, 1] if visible).",
+      [this](const Json& args, const Arrays&) {
+        const Vec3 p = view.project(toVec3(args.at("point")));
+        Reply reply;
+        reply.result["x"] = p.x();
+        reply.result["y"] = p.y();
+        reply.result["depth"] = p.z();
+        return reply;
+      });
+  add("edit.selection", "Get the handle selected for dragging: {name, index, position}, or null.",
+      [this](const Json&, const Arrays&) {
+        Reply reply;
+        if (const auto object = editor.selectedObject()) {
+          reply.result["name"] = object->name;
+          reply.result["index"] = editor.selectedHandle();
+          reply.result["position"] = toJson(object->handles(style)[editor.selectedHandle()]);
+        }
+        return reply;
+      });
+
   // --- introspection and testing ------------------------------------------------------
   add("key", "Press a key as on the keyboard: {key: \"M\"} (Dear ImGui key names).",
       [this](const Json& args, const Arrays&) {

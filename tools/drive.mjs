@@ -8,7 +8,8 @@
 //   --scale 2               device pixel ratio             (default 1)
 //   --eval "<js>"           JavaScript run in the page once the applet is up;
 //                           `af` is the applet (see web/af.js).  May be async;
-//                           its value is printed as JSON.
+//                           its value is printed as JSON.  `await shot(path)`
+//                           saves a screenshot at any point of the script.
 //   --script file.js        like --eval, read from a file
 //   --out shot.png          save a screenshot afterwards
 //   --wait 500              milliseconds to wait before the screenshot
@@ -87,6 +88,18 @@ try {
   page.on('console', (message) => console.error(`[page] ${message.text()}`));
   page.on('pageerror', (error) => { failed = true; console.error(`[page error] ${error.message}`); });
 
+  // shot(path): save what the applet's canvas shows right now.
+  await page.exposeFunction('afSaveFile', (path, base64) => writeFile(path, Buffer.from(base64, 'base64')));
+  await page.evaluateOnNewDocument(() => {
+    window.shot = async (path) => {
+      const bytes = af.call('screenshot').arrays.png;
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000)
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      await window.afSaveFile(path, btoa(binary));
+    };
+  });
+
   await page.goto(`http://127.0.0.1:${server.address().port}/${args.query}`);
   await page.waitForFunction('window.af !== undefined', { timeout: 30000 });
 
@@ -97,15 +110,7 @@ try {
   }
   if (args.out) {
     await new Promise((done) => setTimeout(done, Number(args.wait)));
-    // The applet's own screenshot command: what the canvas really shows.
-    const png = await page.evaluate(async () => {
-      const bytes = af.call('screenshot').arrays.png;
-      let binary = '';
-      for (let i = 0; i < bytes.length; i += 0x8000)
-        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      return btoa(binary);
-    });
-    await writeFile(args.out, Buffer.from(png, 'base64'));
+    await page.evaluate((path) => window.shot(path), resolve(args.out));
   }
 } catch (error) {
   failed = true;

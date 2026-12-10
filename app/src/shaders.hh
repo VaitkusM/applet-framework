@@ -94,12 +94,12 @@ vec3 viridis(float t) {
   return c0 + t * (c1 + t * (c2 + t * (c3 + t * (c4 + t * (c5 + t * c6)))));
 }
 
-// Headlight shading as in fixed-function OpenGL with two-sided lighting:
-// ambient 0.2 plus a directional light shining along the view axis.
+// Two-sided headlight shading: some ambient light plus a directional light
+// shining along the view axis.
 vec3 lit(vec3 base) {
   vec3 n = normalize(vNormal);
   if (!gl_FrontFacing) n = -n;
-  return base * min(0.2 + max(n.z, 0.0), 1.0);
+  return base * (0.2 + 0.8 * max(n.z, 0.0));
 }
 
 // Reflection of the eye-to-fragment vector, as used by OpenGL sphere mapping.
