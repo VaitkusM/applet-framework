@@ -52,6 +52,8 @@ Json styleToJson(const Style& s) {
   j["curveScale"] = s.curveScale;
   j["pointColor"] = toJson(s.pointColor);
   j["netColor"] = toJson(s.netColor);
+  j["surfaceOpacity"] = s.surfaceOpacity;
+  j["markerOpacity"] = s.markerOpacity;
   return j;
 }
 
@@ -77,6 +79,8 @@ void styleFromJson(const Json& j, Style& s) {
     else if (key == "curveScale") s.curveScale = std::clamp(value.get<float>(), limits::kMinCurveScale, limits::kMaxCurveScale);
     else if (key == "pointColor") s.pointColor = toVec3(value);
     else if (key == "netColor") s.netColor = toVec3(value);
+    else if (key == "surfaceOpacity") s.surfaceOpacity = std::clamp(value.get<double>(), 0.0, 1.0);
+    else if (key == "markerOpacity") s.markerOpacity = std::clamp(value.get<double>(), 0.0, 1.0);
     else throw Error("unknown style option '" + key + "'");
   }
 }

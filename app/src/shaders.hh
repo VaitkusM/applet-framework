@@ -52,6 +52,7 @@ uniform float uIsoStep;         // FIELD: scalar distance between iso-lines, 0 =
 uniform vec3 uSliceDirection;   // SLICING
 uniform float uSliceScale;      // SLICING: stripe pairs per world unit
 uniform sampler2D uEnvironment; // ENVIRONMENT
+uniform float uOpacity;         // 1 = opaque
 
 out vec4 fragColor;
 
@@ -143,7 +144,7 @@ void main() {
   } else {
     color = uColor;
   }
-  fragColor = vec4(color, 1.0);
+  fragColor = vec4(color, uOpacity);
 }
 )glsl";
 
@@ -193,8 +194,9 @@ void main() {
 
 inline constexpr char kLineFragment[] = R"glsl(
 uniform vec3 uColor;
+uniform float uOpacity;
 out vec4 fragColor;
-void main() { fragColor = vec4(uColor, 1.0); }
+void main() { fragColor = vec4(uColor, uOpacity); }
 )glsl";
 
 // --- Points ---------------------------------------------------------------------
@@ -222,10 +224,11 @@ void main() {
 inline constexpr char kPointFragment[] = R"glsl(
 in vec2 vCorner;
 uniform vec3 uColor;
+uniform float uOpacity;
 out vec4 fragColor;
 void main() {
   if (dot(vCorner, vCorner) > 1.0) discard;
-  fragColor = vec4(uColor, 1.0);
+  fragColor = vec4(uColor, uOpacity);
 }
 )glsl";
 
@@ -299,10 +302,11 @@ void main() {
 inline constexpr char kMarkerFragment[] = R"glsl(
 in vec3 vNormal;
 uniform vec3 uColor;
+uniform float uOpacity;
 out vec4 fragColor;
 void main() {
   vec3 n = normalize(vNormal);
-  fragColor = vec4(uColor * (0.2 + 0.8 * max(n.z, 0.0)), 1.0);
+  fragColor = vec4(uColor * (0.2 + 0.8 * max(n.z, 0.0)), uOpacity);
 }
 )glsl";
 

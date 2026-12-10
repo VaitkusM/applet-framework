@@ -30,7 +30,7 @@ AF_MAIN(Hello)
 
 | | |
 |---|---|
-| **Rendering** | Lit surfaces, scalar-field colour maps with iso-lines, slicing, isophotes, environment mapping, wireframe; control points and curves as lit spheres and cylinders or flat dots and lines, in pixel sizes; several views per applet |
+| **Rendering** | Lit surfaces, scalar-field colour maps with iso-lines, slicing, isophotes, environment mapping, wireframe; control points and curves as lit spheres and cylinders or flat dots and lines, in pixel sizes; transparency; several views per applet |
 | **Geometry kernel** (`af_geom`) | Triangle meshes, OBJ / PLY / STL / OFF readers, normals, mean and Gauss curvature, NURBS curves and surfaces — plain C++ on [Eigen](https://eigen.tuxfamily.org), usable without any graphics |
 | **Interaction** | Orbit camera, picking and dragging of vertices and control points |
 | **Scripting** | One command interface for JavaScript, Python (in the browser via Pyodide, or a local process) and Julia |

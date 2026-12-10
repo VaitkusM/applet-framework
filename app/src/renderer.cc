@@ -237,6 +237,31 @@ void Renderer::clear(const Vec3& color) {
 // renormalising to the old w gives z_clip + B bias / (1 - bias), the same for
 // every point.  An orthographic projection has z_clip = -A z_eye + B and w = 1;
 // there the shift is the fraction of the camera's distance to its target.
+bool Renderer::begin(const Shader& shader, float opacity) const {
+  const bool transparent = opacity < 1.0f;
+  if (opacity <= 0.0f) return false;  // invisible in every pass
+  if (pass_ == Pass::Opaque && transparent) return false;
+  if (pass_ == Pass::Transparent && !transparent) return false;
+  setCommonState();
+  shader.use();
+  shader.set("uOpacity", opacity);
+  if (transparent) {
+    glEnable(GL_BLEND);
+    // Blend the colour; leave the framebuffer's alpha at 1, or the page
+    // behind a browser canvas would shine through.
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    // Transparent things must not hide what is drawn after them.
+    glDepthMask(GL_FALSE);
+  }
+  return true;
+}
+
+void Renderer::end() const {
+  glDisable(GL_BLEND);
+  glDepthMask(GL_TRUE);  // also needed by the next glClear
+  glBindVertexArray(0);
+}
+
 float Renderer::clipBias(float depthBias) const {
   if (orthographicDistance_ > 0) return projection_(2, 2) * depthBias * orthographicDistance_;
   return projection_(2, 3) * depthBias / (1.0f - depthBias);
@@ -245,14 +270,14 @@ float Renderer::clipBias(float depthBias) const {
 void Renderer::drawMesh(const MeshBuffers& mesh, const Style& style, Range fieldRange,
                         const Mat4& model) {
   if (mesh.empty() || (!style.solid && !style.wireframe)) return;
-  setCommonState();
+  const float opacity = float(style.surfaceOpacity);
+  if (!begin(meshShader_, opacity)) return;
 
   // A field that the mesh does not have falls back to plain shading.
   Shading shading = style.shading;
   if (shading == Shading::Field && !mesh.hasScalars_) shading = Shading::Plain;
 
   const Shader& s = meshShader_;
-  s.use();
   s.set("uModel", Mat4f(model.cast<float>()));
   s.set("uView", view_);
   s.set("uProjection", projection_);
@@ -280,7 +305,18 @@ void Renderer::drawMesh(const MeshBuffers& mesh, const Style& style, Range field
     // the depth test.
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1.0f, 1.0f);
-    glDrawElements(GL_TRIANGLES, mesh.triangleIndices_, GL_UNSIGNED_INT, nullptr);
+    if (opacity < 1.0f) {
+      // Far side first, then the near side over it: right for convex shapes
+      // and a good approximation for the rest, without sorting triangles.
+      glEnable(GL_CULL_FACE);
+      glCullFace(GL_FRONT);
+      glDrawElements(GL_TRIANGLES, mesh.triangleIndices_, GL_UNSIGNED_INT, nullptr);
+      glCullFace(GL_BACK);
+      glDrawElements(GL_TRIANGLES, mesh.triangleIndices_, GL_UNSIGNED_INT, nullptr);
+      glDisable(GL_CULL_FACE);
+    } else {
+      glDrawElements(GL_TRIANGLES, mesh.triangleIndices_, GL_UNSIGNED_INT, nullptr);
+    }
     glDisable(GL_POLYGON_OFFSET_FILL);
   }
   if (style.wireframe) {
@@ -291,14 +327,12 @@ void Renderer::drawMesh(const MeshBuffers& mesh, const Style& style, Range field
     glDrawElements(GL_LINES, mesh.edgeIndices_, GL_UNSIGNED_INT, edgeOffset);
   }
   if (!mesh.hasScalars_) glEnableVertexAttribArray(kScalar);
-  glBindVertexArray(0);
+  end();
 }
 
 void Renderer::drawLines(const LineBuffers& lines, const Vec3& color, float widthPixels,
                          float depthBias) {
-  if (lines.empty()) return;
-  setCommonState();
-  lineShader_.use();
+  if (lines.empty() || !begin(lineShader_, markerOpacity_)) return;
   lineShader_.set("uViewProjection", Mat4f(projection_ * view_));
   lineShader_.set("uViewport", viewportPixels_);
   lineShader_.set("uWidth", widthPixels * scale_);
@@ -306,14 +340,12 @@ void Renderer::drawLines(const LineBuffers& lines, const Vec3& color, float widt
   lineShader_.set("uColor", toFloat(color));
   glBindVertexArray(lines.vao_.id());
   glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, lines.count_);
-  glBindVertexArray(0);
+  end();
 }
 
 void Renderer::drawPoints(const PointBuffers& points, const Vec3& color, float sizePixels,
                           float depthBias) {
-  if (points.empty()) return;
-  setCommonState();
-  pointShader_.use();
+  if (points.empty() || !begin(pointShader_, markerOpacity_)) return;
   pointShader_.set("uViewProjection", Mat4f(projection_ * view_));
   pointShader_.set("uViewport", viewportPixels_);
   pointShader_.set("uSize", sizePixels * scale_);
@@ -321,11 +353,10 @@ void Renderer::drawPoints(const PointBuffers& points, const Vec3& color, float s
   pointShader_.set("uColor", toFloat(color));
   glBindVertexArray(points.vao_.id());
   glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, points.count_);
-  glBindVertexArray(0);
+  end();
 }
 
 void Renderer::setMarkerUniforms(const Shader& shader, const Vec3& color, float sizePixels) const {
-  shader.use();
   shader.set("uView", view_);
   shader.set("uProjection", projection_);
   shader.set("uViewport", viewportPixels_);
@@ -334,8 +365,7 @@ void Renderer::setMarkerUniforms(const Shader& shader, const Vec3& color, float 
 }
 
 void Renderer::drawTubes(const LineBuffers& lines, const Vec3& color, float widthPixels) {
-  if (lines.empty()) return;
-  setCommonState();
+  if (lines.empty() || !begin(tubeShader_, markerOpacity_)) return;
   setMarkerUniforms(tubeShader_, color, widthPixels);
   // The instance attributes are those of the flat lines, one slot up: slot 0
   // is the cylinder.  Set up on first use; the buffers keep their names.
@@ -347,12 +377,11 @@ void Renderer::drawTubes(const LineBuffers& lines, const Vec3& color, float widt
     lines.tubeVaoReady_ = true;
   }
   glDrawArraysInstanced(GL_TRIANGLES, 0, tubeVertexCount_, lines.count_);
-  glBindVertexArray(0);
+  end();
 }
 
 void Renderer::drawSpheres(const PointBuffers& points, const Vec3& color, float sizePixels) {
-  if (points.empty()) return;
-  setCommonState();
+  if (points.empty() || !begin(sphereShader_, markerOpacity_)) return;
   setMarkerUniforms(sphereShader_, color, sizePixels);
   points.sphereVao_.bind();
   if (!points.sphereVaoReady_) {
@@ -361,7 +390,7 @@ void Renderer::drawSpheres(const PointBuffers& points, const Vec3& color, float 
     points.sphereVaoReady_ = true;
   }
   glDrawArraysInstanced(GL_TRIANGLES, 0, sphereVertexCount_, points.count_);
-  glBindVertexArray(0);
+  end();
 }
 
 void Renderer::drawArrow(const Vec3& from, const Vec3& to, const Vec3& color) {

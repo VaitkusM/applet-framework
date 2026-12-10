@@ -85,6 +85,11 @@ bool color(const char* label, Vec3& value) {
   return true;
 }
 
+bool opacity(const char* label, double& value) {
+  static constexpr double kMin = 0.0, kMax = 1.0;
+  return ImGui::SliderScalar(label, ImGuiDataType_Double, &value, &kMin, &kMax, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+}
+
 bool markers(Style& style) {
   ImGui::PushID("af::panels::markers");
   bool changed = ImGui::Checkbox("Spheres and cylinders", &style.solidMarkers);
@@ -95,6 +100,8 @@ bool markers(Style& style) {
                                 "%.1f px", ImGuiSliderFlags_AlwaysClamp);
   changed |= ImGui::SliderFloat("Curve width", &style.curveScale, limits::kMinCurveScale, limits::kMaxCurveScale,
                                 "x %.2f", ImGuiSliderFlags_AlwaysClamp);
+  changed |= opacity("Marker opacity", style.markerOpacity);
+  ImGui::SetItemTooltip("Opacity of control points, control nets and curves");
   ImGui::PopID();
   return changed;
 }
@@ -102,6 +109,7 @@ bool markers(Style& style) {
 bool appearance(Style& style) {
   bool changed = markers(style);
   ImGui::PushID("af::panels::appearance");
+  changed |= opacity("Surface opacity", style.surfaceOpacity);
   changed |= color("Surface", style.color);
   ImGui::SameLine();
   changed |= color("Points", style.pointColor);

@@ -77,6 +77,19 @@ class Renderer {
 public:
   Renderer();
 
+  // Transparency needs two passes over a scene: everything opaque first,
+  // then, blended over it and without writing depth, everything transparent.
+  // While a pass is set, each draw call below looks at the opacity of what it
+  // draws and does nothing if that belongs to the other pass; Pass::All (the
+  // default) draws everything at once, in the order of the calls.
+  enum class Pass { All, Opaque, Transparent };
+  // `markerOpacity` applies to lines, points, tubes and spheres until the
+  // next call; meshes take their opacity from the Style they are drawn with.
+  void setPass(Pass pass, double markerOpacity = 1.0) {
+    pass_ = pass;
+    markerOpacity_ = float(markerOpacity);
+  }
+
   // Direct all following draw calls to `view`.  `framebufferScale` is the
   // number of framebuffer pixels per logical pixel (2 on a typical HiDPI
   // display) and `framebufferHeight` the height of the window's framebuffer.
@@ -134,7 +147,15 @@ private:
   float scale_ = 1.0f;                 // framebuffer pixels per logical pixel
   float orthographicDistance_ = 0.0f;  // eye-to-target distance of an orthographic view, else 0
 
+  Pass pass_ = Pass::All;
+  float markerOpacity_ = 1.0f;
+
   float clipBias(float depthBias) const;
+  // Prepare the GL state for drawing with `opacity` and set the shader's
+  // uOpacity; false if the current pass does not draw it (nothing is changed
+  // then).  Every successful begin() is followed by end().
+  bool begin(const Shader& shader, float opacity) const;
+  void end() const;
 };
 
 }  // namespace af

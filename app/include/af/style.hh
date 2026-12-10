@@ -35,6 +35,10 @@ struct Style {
   bool wireframe = false;   // triangle edges
   bool handles = true;      // control nets / control points of editable objects
   Vec3 color{1.0, 1.0, 1.0};  // Shading::Plain
+  // 1 = opaque, 0 = invisible.  Transparent things are drawn after all
+  // opaque ones and do not hide each other.
+  double surfaceOpacity = 1.0;  // surfaces (solid and wireframe)
+  double markerOpacity = 1.0;   // control points, control nets, curves, points
 
   // Shading::Field
   std::string field = "mean";  // "mean", "gauss", or a field set with MeshObject::setField

@@ -86,6 +86,12 @@ Three shader programs (`app/src/shaders.hh`):
   cover a given number of pixels. They are real, lit geometry, so they hide
   and are hidden correctly and need no depth bias.
 
+Transparency (`Style::surfaceOpacity`, `markerOpacity`) is drawn without
+sorting: a scene is drawn in two passes, everything opaque first and then
+everything transparent, blended and without writing depth; a transparent mesh
+draws its far side before its near side. Objects need not know: the renderer
+skips in each pass the draw calls that belong to the other.
+
 Picking is done on the CPU: handles are projected to the screen and the
 nearest one within a few pixels wins. This is exact, needs no extra render
 pass, and works the same in every view.

@@ -254,6 +254,7 @@ Style options (an unknown key is an error):
 | `pointSize`, `netWidth` | diameter of control points and width of control net edges, in pixels (clamped to 2–30 and 1–15) |
 | `curveScale` | factor on the width of curves and other lines (clamped to 0.25–5) |
 | `pointColor`, `netColor` | `[r, g, b]` of control points and control net edges |
+| `surfaceOpacity`, `markerOpacity` | opacity in [0, 1] of surfaces, and of control points, nets and curves (1 = opaque) |
 
 ### Introspection and testing
 

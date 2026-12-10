@@ -311,8 +311,22 @@ Range Scene::fieldRange(const Style& style) const {
 void Scene::draw(Renderer& renderer, const View& view, const Style& style) const {
   const DrawContext context{renderer, view, style,
                             style.shading == Shading::Field ? fieldRange(style) : Range{}};
-  for (const auto& object : objects)
-    if (object->visible) object->draw(context);
+  const auto drawAll = [&] {
+    for (const auto& object : objects)
+      if (object->visible) object->draw(context);
+  };
+  if (style.surfaceOpacity >= 1.0 && style.markerOpacity >= 1.0) {
+    renderer.setPass(Renderer::Pass::All);
+    drawAll();
+    return;
+  }
+  // Everything opaque first; then what is transparent, blended over it.  The
+  // renderer skips in each pass what belongs to the other.
+  renderer.setPass(Renderer::Pass::Opaque, style.markerOpacity);
+  drawAll();
+  renderer.setPass(Renderer::Pass::Transparent, style.markerOpacity);
+  drawAll();
+  renderer.setPass(Renderer::Pass::All);
 }
 
 }  // namespace af

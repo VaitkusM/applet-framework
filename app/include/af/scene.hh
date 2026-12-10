@@ -233,7 +233,9 @@ public:
   Range fieldRange(const Style& style) const;
 
   // Draw all visible objects into `view`.  The renderer must already be
-  // directed at the view (Renderer::setView).
+  // directed at the view (Renderer::setView).  If the style makes anything
+  // transparent, the objects are drawn twice: Object::draw() is called once
+  // for the opaque and once for the transparent pass (see Renderer::Pass).
   void draw(Renderer& renderer, const View& view, const Style& style) const;
 
 private:

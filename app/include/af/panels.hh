@@ -13,12 +13,15 @@ namespace af::panels {
 bool display(Style& style, std::span<const char* const> fields = {});
 
 // How control structures and curves are drawn: as spheres and cylinders or
-// as flat dots and lines, and their sizes (kept within af::limits).
+// as flat dots and lines, their sizes (kept within af::limits) and opacity.
 bool markers(Style& style);
 
-// markers(), plus the colours of the surface, the control points and the
-// control net.
+// markers(), plus the opacity of the surface and the colours of the surface,
+// the control points and the control net.
 bool appearance(Style& style);
+
+// A slider for an opacity in [0, 1].
+bool opacity(const char* label, double& value);
 
 // A colour editor for a Vec3 with components in [0, 1].
 bool color(const char* label, Vec3& value);
