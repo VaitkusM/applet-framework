@@ -1,0 +1,18 @@
+# Build output
+/build/
+/dist/
+# Editor / OS noise
+.DS_Store
+.vscode/
+.idea/
+*.swp
+compile_commands.json
+# Python
+__pycache__/
+*.egg-info/
+.venv/
+# Julia
+Manifest.toml
+node_modules/
+# The original task description stays local
+/tasks.md

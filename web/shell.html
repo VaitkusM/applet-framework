@@ -1,0 +1,34 @@
+<!doctype html>
+<!--
+  The page around an applet.  af_add_applet() copies it next to the compiled
+  module as index.html, filling in the @...@ placeholders.
+
+  The applet always fills the page; to show it inside another page, embed
+  this page in an <iframe> (see embed.js and docs/embedding.md).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>@AF_APPLET_TITLE@</title>
+  <link rel="icon" href="data:,">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #333; }
+    /* The GLFW layer sizes the canvas to the window; only its behaviour is set here. */
+    #canvas { display: block; outline: none; touch-action: none; }
+    #af-message {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      padding: 2em; text-align: center; white-space: pre-wrap;
+      font: 15px system-ui, sans-serif; color: #ddd; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" tabindex="0"></canvas>
+  <div id="af-message">Loading @AF_APPLET_TITLE@&hellip;</div>
+  <script type="module">
+    import { startApplet } from './af.js';
+    startApplet('@AF_APPLET_NAME@');
+  </script>
+</body>
+</html>

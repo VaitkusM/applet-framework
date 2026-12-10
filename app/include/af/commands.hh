@@ -1,0 +1,151 @@
+// Commands: the scripting interface of an applet.
+//
+// A command is a named function taking JSON arguments plus optional binary
+// arrays and returning the same.  Everything that drives an applet from the
+// outside — JavaScript on the page, Python in the browser (Pyodide), or a
+// Python / Julia process over the WebSocket bridge — goes through this one
+// registry, so a command registered here is immediately available in every
+// language:
+//
+//   af::commands().add("patch.setDegree", "Set the degree of side `side`.",
+//       [this](const af::Json& args, const af::Arrays&) {
+//         setDegree(args.at("side"), args.at("degree"));
+//         return af::Reply{};
+//       });
+//
+// See docs/scripting.md for the built-in commands and the wire format.
+#pragma once
+
+#include <af/geom/types.hh>
+
+#include <nlohmann/json.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace af {
+
+using Json = nlohmann::json;
+
+// A set of named numeric arrays travelling with a command or a reply.
+// On the wire they are described in JSON (`name`, `dtype`, `shape`) and their
+// bytes are concatenated, little-endian, each padded to a multiple of 8.
+class Arrays {
+public:
+  Arrays() = default;
+  // Parse the arrays described by `descriptors` out of `payload`.
+  // Throws af::Error if the description and the payload disagree.
+  Arrays(const Json& descriptors, std::span<const std::byte> payload);
+
+  bool has(std::string_view name) const { return entries_.find(name) != entries_.end(); }
+  // The array converted to element type T (any numeric dtype is accepted).
+  // Throws af::Error if it is missing.
+  template <class T>
+  std::vector<T> get(std::string_view name) const;
+  // Convenience: an N x 3 array as points.
+  std::vector<Vec3> points(std::string_view name) const;
+  // The shape of an array, e.g. {N, 3}.
+  std::vector<std::size_t> shape(std::string_view name) const;
+
+  // Add an array.  `shape` defaults to one dimension.
+  template <class T>
+  void add(std::string name, std::span<const T> values, std::vector<std::size_t> shape = {});
+  void addPoints(std::string name, std::span<const Vec3> points);
+
+  // Wire form: descriptors as JSON, and the concatenated bytes.
+  Json descriptors() const;
+  std::vector<std::byte> payload() const;
+
+private:
+  struct Entry {
+    std::string dtype;  // "f8", "f4", "i4", "u4", "i8", "u8", "u1", ...
+    std::vector<std::size_t> shape;
+    std::vector<std::byte> bytes;
+  };
+  const Entry& entry(std::string_view name) const;
+  static void convert(const Entry& entry, std::string_view toDtype, void* out);
+  template <class T> static const char* dtypeOf();
+
+  std::map<std::string, Entry, std::less<>> entries_;
+};
+
+// What a command returns.
+struct Reply {
+  Json result = nullptr;
+  Arrays arrays;
+};
+
+using Command = std::function<Reply(const Json& args, const Arrays& arrays)>;
+
+class CommandRegistry {
+public:
+  // Register (or replace) a command.  `help` is a one-line description shown
+  // by the built-in "help" command.
+  void add(std::string name, std::string help, Command command);
+  bool has(std::string_view name) const { return commands_.find(name) != commands_.end(); }
+  // Run a command.  Throws af::Error for an unknown name; exceptions thrown by
+  // the command itself propagate.
+  Reply call(std::string_view name, const Json& args = Json::object(), const Arrays& arrays = {}) const;
+  // (name, help) of every command, sorted by name.
+  std::vector<std::pair<std::string, std::string>> list() const;
+
+  // Run a command given in wire form and return the reply in wire form; never
+  // throws.  Request header: {"cmd": name, "args": {...}, "arrays": [...]}.
+  // Reply header: {"ok": true, "result": ..., "arrays": [...]} or
+  // {"ok": false, "error": "..."}.
+  struct Wire {
+    std::string header;
+    std::vector<std::byte> payload;
+  };
+  Wire callWire(std::string_view header, std::span<const std::byte> payload) const;
+
+private:
+  struct Entry {
+    std::string help;
+    Command command;
+  };
+  std::map<std::string, Entry, std::less<>> commands_;
+};
+
+// The applet's command registry.
+CommandRegistry& commands();
+
+// --- implementation of the templates --------------------------------------------
+
+template <class T>
+const char* Arrays::dtypeOf() {
+  static_assert(std::is_arithmetic_v<T>, "arrays hold numbers");
+  if (std::is_floating_point_v<T>) return sizeof(T) == 8 ? "f8" : "f4";
+  constexpr const char* kSigned[] = {"i1", "i2", "i4", "i8"};
+  constexpr const char* kUnsigned[] = {"u1", "u2", "u4", "u8"};
+  const int log2 = sizeof(T) == 1 ? 0 : sizeof(T) == 2 ? 1 : sizeof(T) == 4 ? 2 : 3;
+  return std::is_signed_v<T> ? kSigned[log2] : kUnsigned[log2];
+}
+
+template <class T>
+std::vector<T> Arrays::get(std::string_view name) const {
+  const Entry& e = entry(name);
+  std::size_t count = 1;
+  for (std::size_t n : e.shape) count *= n;
+  std::vector<T> out(count);
+  convert(e, dtypeOf<T>(), out.data());
+  return out;
+}
+
+template <class T>
+void Arrays::add(std::string name, std::span<const T> values, std::vector<std::size_t> shape) {
+  Entry e;
+  e.dtype = dtypeOf<T>();
+  e.shape = shape.empty() ? std::vector<std::size_t>{values.size()} : std::move(shape);
+  const auto bytes = std::as_bytes(values);
+  e.bytes.assign(bytes.begin(), bytes.end());
+  entries_.insert_or_assign(std::move(name), std::move(e));
+}
+
+}  // namespace af

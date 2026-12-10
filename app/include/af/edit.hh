@@ -1,0 +1,56 @@
+// HandleEditor: pick a handle of a scene object and drag it.
+//
+// The interaction follows the reference viewer:
+//   * Shift + click on a handle selects it and shows three axis arrows.
+//   * Shift + drag on an arrow moves the handle along that axis.
+//   * Ctrl + drag moves the handle in the screen plane.
+//   * Shift + click on empty space clears the selection.
+// With `clickSelects` set (useful on touch screens) a plain click or drag acts
+// like its Shift variant.
+#pragma once
+
+#include <af/scene.hh>
+
+#include <memory>
+
+namespace af {
+
+class HandleEditor {
+public:
+  bool clickSelects = false;
+  float pickRadius = 8.0f;  // in pixels
+
+  // What update() did this frame.
+  struct Result {
+    bool captured = false;  // the mouse was used for editing: do not move the camera
+    bool modified = false;  // a handle was moved
+  };
+
+  // Process this frame's mouse input (read from Dear ImGui).  `hovered` says
+  // whether the pointer is over the view and not over a widget.
+  Result update(Scene& scene, const View& view, const Style& style, bool hovered);
+  // Draw the axis arrows at the selected handle, on top of the scene.
+  void draw(Renderer& renderer, const View& view);
+
+  // The object and handle index currently selected, or {null, 0}.
+  std::shared_ptr<Object> selectedObject() const { return object_.lock(); }
+  std::size_t selectedHandle() const { return handle_; }
+  void clear();
+
+private:
+  enum class Drag { None, Axis, Screen };
+
+  double arrowLength(const View& view) const;
+  int pickAxis(const View& view, const Vec2& mouse) const;
+
+  std::weak_ptr<Object> object_;
+  std::size_t handle_ = 0;
+  Vec3 position_ = Vec3::Zero();  // of the selected handle
+
+  Drag drag_ = Drag::None;
+  int axis_ = 0;                  // Drag::Axis: 0, 1, 2 = x, y, z
+  Vec3 grabbed_ = Vec3::Zero();   // Drag::Axis: point of the axis under the cursor at drag start
+  Vec3 origin_ = Vec3::Zero();    // Drag::Axis: handle position at drag start
+};
+
+}  // namespace af

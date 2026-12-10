@@ -1,0 +1,277 @@
+// The script commands every applet understands.  docs/scripting.md documents
+// them; the "help" command lists them at run time.
+#include <af/app.hh>
+#include <af/commands.hh>
+
+#include <cstring>
+
+namespace af {
+namespace {
+
+// --- small JSON helpers -----------------------------------------------------------
+
+Json toJson(const Vec3& v) { return Json::array({v.x(), v.y(), v.z()}); }
+
+Vec3 toVec3(const Json& j) {
+  if (!j.is_array() || j.size() != 3) throw Error("expected an array of 3 numbers");
+  return {j[0].get<double>(), j[1].get<double>(), j[2].get<double>()};
+}
+
+// Enum <-> name tables.
+template <class E, std::size_t N>
+E parseEnum(const Json& j, const char* const (&names)[N], const char* what) {
+  const std::string name = j.get<std::string>();
+  for (std::size_t i = 0; i < N; ++i)
+    if (name == names[i]) return E(i);
+  throw Error(std::string("unknown ") + what + " '" + name + "'");
+}
+constexpr const char* kShadingNames[] = {"plain", "field", "slicing", "isophotes", "environment"};
+constexpr const char* kColormapNames[] = {"curvature", "viridis"};
+constexpr const char* kRangeModeNames[] = {"robust", "minmax", "manual"};
+
+Json styleToJson(const Style& s) {
+  Json j;
+  j["shading"] = kShadingNames[int(s.shading)];
+  j["solid"] = s.solid;
+  j["wireframe"] = s.wireframe;
+  j["handles"] = s.handles;
+  j["color"] = toJson(s.color);
+  j["field"] = s.field;
+  j["colormap"] = kColormapNames[int(s.colormap)];
+  j["rangeMode"] = kRangeModeNames[int(s.rangeMode)];
+  j["cutoff"] = s.cutoff;
+  j["range"] = Json::array({s.range.min, s.range.max});
+  j["isolines"] = s.isolines;
+  j["slicingDirection"] = toJson(s.slicingDirection);
+  j["slicingScale"] = s.slicingScale;
+  return j;
+}
+
+// Apply the keys present in `j`; unknown keys are an error (they are typos).
+void styleFromJson(const Json& j, Style& s) {
+  for (const auto& [key, value] : j.items()) {
+    if (key == "shading") s.shading = parseEnum<Shading>(value, kShadingNames, "shading");
+    else if (key == "solid") s.solid = value.get<bool>();
+    else if (key == "wireframe") s.wireframe = value.get<bool>();
+    else if (key == "handles") s.handles = value.get<bool>();
+    else if (key == "color") s.color = toVec3(value);
+    else if (key == "field") s.field = value.get<std::string>();
+    else if (key == "colormap") s.colormap = parseEnum<Colormap>(value, kColormapNames, "colormap");
+    else if (key == "rangeMode") s.rangeMode = parseEnum<RangeMode>(value, kRangeModeNames, "range mode");
+    else if (key == "cutoff") s.cutoff = value.get<double>();
+    else if (key == "range") s.range = {value.at(0).get<double>(), value.at(1).get<double>()};
+    else if (key == "isolines") s.isolines = value.get<int>();
+    else if (key == "slicingDirection") s.slicingDirection = toVec3(value).normalized();
+    else if (key == "slicingScale") s.slicingScale = value.get<double>();
+    else throw Error("unknown style option '" + key + "'");
+  }
+}
+
+// The object called args["name"], of type T.
+template <class T>
+std::shared_ptr<T> findObject(const Scene& scene, const Json& args) {
+  const std::string name = args.at("name").get<std::string>();
+  const auto object = std::dynamic_pointer_cast<T>(scene.find(name));
+  if (!object) throw Error("no such object: '" + name + "'");
+  return object;
+}
+
+// Create the object called args["name"], replacing one that exists.
+template <class T, class... Args>
+std::shared_ptr<T> replaceObject(Scene& scene, const Json& args, Args&&... rest) {
+  const std::string name = args.at("name").get<std::string>();
+  if (const auto old = scene.find(name)) scene.remove(*old);
+  return scene.add<T>(name, std::forward<Args>(rest)...);
+}
+
+TriMesh meshFromArrays(const Arrays& arrays) {
+  TriMesh mesh;
+  mesh.points = arrays.points("points");
+  const std::vector<Index> flat = arrays.get<Index>("triangles");
+  if (flat.size() % 3 != 0) throw Error("array 'triangles' must have shape M x 3");
+  mesh.triangles.resize(flat.size() / 3);
+  std::memcpy(static_cast<void*>(mesh.triangles.data()), flat.data(), flat.size() * sizeof(Index));
+  for (Index i : flat)
+    if (i >= mesh.points.size()) throw Error("triangle index out of range");
+  return mesh;
+}
+
+}  // namespace
+
+void App::registerCommands() {
+  CommandRegistry& c = commands();
+  // Most commands change what is shown: wrap them so that a frame follows.
+  const auto add = [&](const char* name, const char* help, Command command) {
+    c.add(name, help, [this, command = std::move(command)](const Json& args, const Arrays& arrays) {
+      Reply reply = command(args, arrays);
+      requestRedraw();
+      return reply;
+    });
+  };
+
+  add("help", "List all commands: {name: description}.", [&c](const Json&, const Arrays&) {
+    Reply reply;
+    reply.result = Json::object();
+    for (const auto& [name, help] : c.list()) reply.result[name] = help;
+    return reply;
+  });
+
+  // --- scene -----------------------------------------------------------------------
+  add("scene.clear", "Remove all objects.", [this](const Json&, const Arrays&) {
+    scene.clear();
+    return Reply{};
+  });
+  add("scene.list", "List objects: [{name, visible, min, max}].", [this](const Json&, const Arrays&) {
+    Reply reply;
+    reply.result = Json::array();
+    for (const auto& object : scene.objects) {
+      const Box3 box = object->bounds();
+      Json entry;
+      entry["name"] = object->name;
+      entry["visible"] = object->visible;
+      if (!box.empty()) {
+        entry["min"] = toJson(box.min);
+        entry["max"] = toJson(box.max);
+      }
+      reply.result.push_back(std::move(entry));
+    }
+    return reply;
+  });
+  add("object.remove", "Remove object {name}.", [this](const Json& args, const Arrays&) {
+    scene.remove(*findObject<Object>(scene, args));
+    return Reply{};
+  });
+  add("object.show", "Show or hide object {name, visible}.", [this](const Json& args, const Arrays&) {
+    findObject<Object>(scene, args)->visible = args.value("visible", true);
+    return Reply{};
+  });
+  add("object.moveHandle", "Move handle {index} of object {name} to {position}.",
+      [this](const Json& args, const Arrays&) {
+        const auto object = findObject<Object>(scene, args);
+        const std::size_t index = args.at("index").get<std::size_t>();
+        object->moveHandle(index, toVec3(args.at("position")));
+        onEdit(*object, index);
+        return Reply{};
+      });
+
+  // --- content ---------------------------------------------------------------------
+  add("mesh.set", "Add or replace mesh {name}; arrays: points (N x 3), triangles (M x 3).",
+      [this](const Json& args, const Arrays& arrays) {
+        replaceObject<MeshObject>(scene, args, meshFromArrays(arrays));
+        return Reply{};
+      });
+  add("mesh.get", "Get mesh {name}; returns arrays points, triangles.",
+      [this](const Json& args, const Arrays&) {
+        const TriMesh& mesh = findObject<MeshObject>(scene, args)->mesh();
+        Reply reply;
+        reply.arrays.addPoints("points", mesh.points);
+        reply.arrays.add<Index>("triangles",
+                                {mesh.triangles.empty() ? nullptr : mesh.triangles.data()->data(),
+                                 mesh.triangles.size() * 3},
+                                {mesh.triangles.size(), 3});
+        return reply;
+      });
+  add("mesh.setPoints", "Move the vertices of mesh {name}; array: points (N x 3).",
+      [this](const Json& args, const Arrays& arrays) {
+        findObject<MeshObject>(scene, args)->setPoints(arrays.points("points"));
+        return Reply{};
+      });
+  add("mesh.setField", "Attach scalar field {field} to mesh {name}; array: values (N).",
+      [this](const Json& args, const Arrays& arrays) {
+        findObject<MeshObject>(scene, args)->setField(args.at("field").get<std::string>(),
+                                                     arrays.get<double>("values"));
+        return Reply{};
+      });
+  add("mesh.getField", "Get scalar field {field} of mesh {name} (\"mean\", \"gauss\" or custom); returns array values.",
+      [this](const Json& args, const Arrays&) {
+        const auto values = findObject<MeshObject>(scene, args)->field(args.at("field").get<std::string>());
+        if (values.empty()) throw Error("the mesh has no such field");
+        Reply reply;
+        reply.arrays.add<double>("values", values);
+        return reply;
+      });
+  add("lines.set",
+      "Add or replace lines {name, color?, width?, closed?}; array: points (N x 3, a polyline) or segments (2N x 3).",
+      [this](const Json& args, const Arrays& arrays) {
+        const auto lines = replaceObject<LinesObject>(scene, args);
+        if (args.contains("color")) lines->color = toVec3(args["color"]);
+        lines->width = args.value("width", lines->width);
+        if (arrays.has("segments")) lines->addSegments(arrays.points("segments"));
+        else lines->addPolyline(arrays.points("points"), args.value("closed", false));
+        return Reply{};
+      });
+  add("points.set", "Add or replace points {name, color?, size?}; array: points (N x 3).",
+      [this](const Json& args, const Arrays& arrays) {
+        const auto points = replaceObject<PointsObject>(scene, args, arrays.points("points"));
+        if (args.contains("color")) points->color = toVec3(args["color"]);
+        points->size = args.value("size", points->size);
+        return Reply{};
+      });
+  add("file.load", "Load a file as if it had been dropped: {name}; array: data (bytes).",
+      [this](const Json& args, const Arrays& arrays) {
+        const std::vector<std::uint8_t> bytes = arrays.get<std::uint8_t>("data");
+        onFile({args.at("name").get<std::string>(), std::string(bytes.begin(), bytes.end())});
+        return Reply{};
+      });
+
+  // --- appearance --------------------------------------------------------------------
+  add("style.set", "Set display options, e.g. {shading: \"field\", field: \"mean\", wireframe: true}.",
+      [this](const Json& args, const Arrays&) {
+        styleFromJson(args, style);
+        return Reply{};
+      });
+  add("style.get", "Get all display options.", [this](const Json&, const Arrays&) {
+    return Reply{styleToJson(style), {}};
+  });
+  add("camera.fit", "Frame the whole scene.", [this](const Json&, const Arrays&) {
+    fitView();
+    return Reply{};
+  });
+  add("camera.set", "Set any of {target, direction, up, distance, orthographic}.",
+      [this](const Json& args, const Arrays&) {
+        Camera& camera = view.camera;
+        if (args.contains("target")) camera.target = toVec3(args["target"]);
+        if (args.contains("direction"))
+          camera.lookAlong(toVec3(args["direction"]), args.contains("up") ? toVec3(args["up"]) : camera.up());
+        if (args.contains("distance")) camera.distance = args["distance"].get<double>();
+        if (args.contains("orthographic")) camera.orthographic = args["orthographic"].get<bool>();
+        return Reply{};
+      });
+  add("camera.get", "Get {target, direction, up, distance, orthographic}.", [this](const Json&, const Arrays&) {
+    const Camera& camera = view.camera;
+    Reply reply;
+    reply.result["target"] = toJson(camera.target);
+    reply.result["direction"] = toJson(camera.forward());
+    reply.result["up"] = toJson(camera.up());
+    reply.result["distance"] = camera.distance;
+    reply.result["orthographic"] = camera.orthographic;
+    return reply;
+  });
+
+  // --- introspection and testing ------------------------------------------------------
+  add("key", "Press a key as on the keyboard: {key: \"M\"} (Dear ImGui key names).",
+      [this](const Json& args, const Arrays&) {
+        const std::string name = args.at("key").get<std::string>();
+        for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_NamedKey_END; ++key)
+          if (name == ImGui::GetKeyName(ImGuiKey(key))) {
+            onKey(ImGuiKey(key));
+            return Reply{};
+          }
+        throw Error("unknown key '" + name + "'");
+      });
+  add("screenshot", "Render a frame; returns array png (the encoded image).",
+      [this](const Json&, const Arrays&) {
+        const std::string png = screenshot();
+        Reply reply;
+        reply.arrays.add<std::uint8_t>("png", {reinterpret_cast<const std::uint8_t*>(png.data()), png.size()});
+        return reply;
+      });
+  add("stats", "Get {frames, objects}.", [this](const Json&, const Arrays&) {
+    Reply reply;
+    reply.result["frames"] = frameCount();
+    reply.result["objects"] = scene.objects.size();
+    return reply;
+  });
+}
+
+}  // namespace af

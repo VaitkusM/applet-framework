@@ -1,0 +1,19 @@
+// Colour maps. Colours are linear RGB triples with components in [0, 1].
+#pragma once
+
+#include "af/geom/types.hh"
+
+namespace af {
+
+/// HSV to RGB. `hueDegrees` in [0, 360] (0 = red, 120 = green, 240 = blue),
+/// saturation `s` and value `v` in [0, 1].
+Vec3 hsvToRgb(double hueDegrees, double s, double v);
+
+/// Colour of a signed scalar (typically a curvature) on a rainbow scale that
+/// is blue at range.min, green at 0 and red at range.max, linear in the hue on
+/// each side of 0. `range` must satisfy min <= 0 <= max (see symmetricRange());
+/// values outside it are clamped, and a side of zero width takes its end
+/// colour. `value` must not be NaN.
+Vec3 curvatureColor(double value, Range range);
+
+}  // namespace af

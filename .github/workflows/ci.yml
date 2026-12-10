@@ -1,0 +1,25 @@
+# The framework's own CI: unit tests on desktop and in WebAssembly, and the
+# example applet published on GitHub Pages.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hello:
+    uses: ./.github/workflows/build-applet.yml
+    with:
+      applet: hello
+      framework: .
+      deploy: ${{ github.event_name != 'pull_request' }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

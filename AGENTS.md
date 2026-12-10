@@ -1,0 +1,71 @@
+# Notes for coding agents
+
+Read this first; it is the shortest path to a correct change.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `geom/` | `af_geom`: numerical / geometry kernel. Eigen only, no graphics. Unit-tested (doctest). |
+| `app/` | `af`: App, View / Camera, Renderer, Scene and objects, HandleEditor, panels, commands, platform layer. |
+| `app/src/shaders.hh` | All GLSL. Written for GLSL ES 3.00; must also compile as `#version 330 core`. |
+| `web/` | The page around an applet (`shell.html`), its JavaScript API (`af.js`), embedding, bridge, Pyodide. |
+| `cmake/` | `AfApplet.cmake` (`af_add_applet`, every Emscripten flag), `AfDeps.cmake` (pinned dependencies), `AfFlags.cmake`. |
+| `examples/hello/` | Smallest applet; the template for new ones and the CI smoke test. |
+| `script/` | Python and Julia client packages. |
+| `tools/` | `setup-emsdk.sh`, `env.sh`, `drive.mjs` (headless-browser test driver). |
+
+## Build and test (always do both targets)
+
+```sh
+cmake --preset native && cmake --build --preset native && ctest --preset native
+source tools/env.sh
+cmake --preset web && cmake --build --preset web && ctest --preset web
+```
+
+See a result without a human:
+
+```sh
+./build/native/examples/hello/hello --screenshot=/tmp/hello.png      # desktop
+(cd tools && npm install)                                            # once
+node tools/drive.mjs build/web/dist/hello --out /tmp/hello-web.png \
+     --eval "af.call('style.set', {shading: 'isophotes'})"           # browser
+```
+
+`drive.mjs` exits non-zero on page errors; `af.call(name, args, arrays)` runs
+any script command (`af.call('help').result` lists them).
+
+## Rules that are easy to break
+
+- **Two targets, one code path.** Only `app/src/platform_*.cc`, `app/src/app.cc`
+  and `app/include/af/gl.hh` may contain `__EMSCRIPTEN__` conditionals.
+- **GL subset.** Use only what exists in both WebGL2 and OpenGL 3.3 core: no
+  `glPolygonMode`, no wide lines, no geometry shaders, no `GL_QUADS`.
+- **Render on demand.** Nothing is drawn while idle. Code that changes the
+  picture outside the `App` hooks must call `App::requestRedraw()`.
+- **No blocking.** There are no threads in the browser build and the main
+  thread must stay responsive; file access is callback-based (`af/platform.hh`).
+- **Emscripten flags live in `cmake/`** (`AfFlags.cmake`, `AfApplet.cmake`),
+  never in an applet's CMakeLists. Exception mode and SIMD must match across
+  all translation units.
+- **Scripting goes through commands** (`af/commands.hh`). Do not export extra
+  C functions; register a command and every language gets it.
+- **`af_geom` stays graphics-free** and every public function there has a test.
+- Exceptions: parsers throw `af::Error`; `App` hooks other than `onFile` must
+  not let exceptions escape (Dear ImGui would be left mid-frame).
+- Comments explain *why*; public declarations state units and conventions
+  (pixels are logical pixels, origin top-left; triangles are counter-clockwise
+  seen from outside; angles are radians unless the name says degrees).
+
+## Adding things
+
+- **A new kind of scene content** → derive from `af::Object`, implement
+  `bounds()` and `draw()`; see `PointsObject` in `app/src/scene.cc` for the
+  smallest example.
+- **A new shading mode** → `Shading` in `af/style.hh`, the constants and a
+  branch in `kMeshFragment`, a label in `panels.cc`, a name in `app_commands.cc`.
+- **A new script command** → `af::commands().add(...)` in the applet's
+  `setup()`, or in `app/src/app_commands.cc` if every applet should have it;
+  document it in `docs/scripting.md`.
+- **A new dependency** → pin it in `cmake/AfDeps.cmake` and list it in
+  `docs/third-party.md`.

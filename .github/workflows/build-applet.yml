@@ -1,0 +1,73 @@
+# Reusable workflow: test an applet natively, build it for the browser and
+# publish it on GitHub Pages.  Applet repositories call it like this:
+#
+#   jobs:
+#     pages:
+#       uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@main
+#       with:
+#         applet: my-applet          # the af_add_applet() target name
+#       permissions: { contents: read, pages: write, id-token: write }
+#
+# The repository must have Pages set to "GitHub Actions" as its source.
+name: Build applet
+
+on:
+  workflow_call:
+    inputs:
+      applet:
+        description: Name of the af_add_applet() target; build/web/dist/<applet> is published.
+        required: true
+        type: string
+      framework:
+        description: Path of the applet-framework checkout inside the repository.
+        default: extern/applet-framework
+        type: string
+      deploy:
+        description: Publish to GitHub Pages (otherwise only build and test).
+        default: true
+        type: boolean
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true        # one level: the framework fetches its own dependencies
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build xorg-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev
+      - name: Native build and tests
+        run: |
+          cmake --preset native
+          cmake --build --preset native
+          ctest --preset native
+      - name: Install Emscripten
+        run: |
+          ${{ inputs.framework }}/tools/setup-emsdk.sh "$HOME/emsdk"
+          echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"
+      - name: Browser build and tests
+        run: |
+          source "$EMSDK/emsdk_env.sh"
+          cmake --preset web
+          cmake --build --preset web
+          ctest --preset web
+      - uses: actions/upload-pages-artifact@v3
+        if: inputs.deploy
+        with:
+          path: build/web/dist/${{ inputs.applet }}
+
+  deploy:
+    if: inputs.deploy && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

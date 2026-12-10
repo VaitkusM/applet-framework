@@ -1,0 +1,310 @@
+#include <af/scene.hh>
+
+#include <af/geom/curvature.hh>
+
+#include <algorithm>
+#include <cmath>
+
+namespace af {
+
+// --- MeshObject -----------------------------------------------------------------
+
+MeshObject::MeshObject(std::string name, TriMesh mesh) : Object(std::move(name)) {
+  setMesh(std::move(mesh));
+}
+
+void MeshObject::setMesh(TriMesh mesh, std::vector<Vec3> normals) {
+  mesh_ = std::move(mesh);
+  normals_ = normals.size() == mesh_.points.size() ? std::move(normals) : vertexNormals(mesh_);
+  fields_.clear();
+  derived_.clear();
+  pending_ = Upload::All;
+  touch();
+}
+
+void MeshObject::setPoints(std::vector<Vec3> points, std::vector<Vec3> normals) {
+  if (points.size() != mesh_.points.size())
+    throw Error("MeshObject::setPoints: the number of points must not change");
+  mesh_.points = std::move(points);
+  normals_ = normals.size() == mesh_.points.size() ? std::move(normals) : vertexNormals(mesh_);
+  derived_.clear();
+  if (pending_ == Upload::None) pending_ = Upload::Points;
+  touch();
+}
+
+void MeshObject::setField(std::string name, std::vector<double> values) {
+  if (values.size() != mesh_.points.size())
+    throw Error("MeshObject::setField: one value per vertex is required");
+  fields_.insert_or_assign(std::move(name), std::move(values));
+  touch();
+}
+
+std::span<const double> MeshObject::field(std::string_view name) const {
+  if (const auto it = fields_.find(name); it != fields_.end()) return it->second;
+  if (name != "mean" && name != "gauss") return {};
+  auto it = derived_.find(name);
+  if (it == derived_.end())
+    it = derived_.emplace(name, name == "mean" ? meanCurvature(mesh_) : gaussCurvature(mesh_)).first;
+  return it->second;
+}
+
+std::span<const Vec3> MeshObject::handles(const Style& style) const {
+  if (editableVertices && style.wireframe) return mesh_.points;
+  return {};
+}
+
+void MeshObject::moveHandle(std::size_t index, const Vec3& position) {
+  if (index >= mesh_.points.size()) return;
+  std::vector<Vec3> points = mesh_.points;
+  points[index] = position;
+  setPoints(std::move(points));
+}
+
+void MeshObject::draw(const DrawContext& context) {
+  if (pending_ == Upload::All) {
+    buffers_.set(mesh_, normals_);
+    uploadedFieldRevision_ = 0;  // the new buffers hold no field yet
+  } else if (pending_ == Upload::Points) {
+    buffers_.setPoints(mesh_.points, normals_);
+  }
+  pending_ = Upload::None;
+
+  const Style& style = context.style;
+  if (style.shading == Shading::Field &&
+      (uploadedField_ != style.field || uploadedFieldRevision_ != revision())) {
+    buffers_.setScalars(field(style.field));
+    uploadedField_ = style.field;
+    uploadedFieldRevision_ = revision();
+  }
+  context.renderer.drawMesh(buffers_, style, context.fieldRange);
+}
+
+// --- SurfaceObject --------------------------------------------------------------
+
+SurfaceObject::SurfaceObject(std::string name, NurbsSurface surface, int resolution)
+    : MeshObject(std::move(name)), surface_(std::move(surface)), resolution_(resolution) {
+  setMesh(tessellate(surface_, resolution_, resolution_));
+}
+
+void SurfaceObject::setSurface(NurbsSurface surface) {
+  surface_ = std::move(surface);
+  setMesh(tessellate(surface_, resolution_, resolution_));
+  netDirty_ = true;
+}
+
+void SurfaceObject::tessellateSurface() {
+  // Same sampling, hence same connectivity: only the positions change.
+  setPoints(tessellate(surface_, resolution_, resolution_).points);
+  netDirty_ = true;
+}
+
+Box3 SurfaceObject::bounds() const {
+  Box3 box = MeshObject::bounds();
+  for (const Vec3& p : surface_.points) box.extend(p);
+  return box;
+}
+
+std::span<const Vec3> SurfaceObject::handles(const Style& style) const {
+  if (style.handles) return surface_.points;
+  return {};
+}
+
+void SurfaceObject::moveHandle(std::size_t index, const Vec3& position) {
+  if (index >= surface_.points.size()) return;
+  surface_.points[index] = position;
+  tessellateSurface();
+}
+
+void SurfaceObject::draw(const DrawContext& context) {
+  MeshObject::draw(context);
+  if (!context.style.handles) return;
+  if (netDirty_) {
+    // One polyline per row and per column of the control grid.
+    const int nu = surface_.basisU.count(), nv = surface_.basisV.count();
+    std::vector<Vec3> endpoints;
+    endpoints.reserve(std::size_t(4) * nu * nv);
+    for (int i = 0; i < nu; ++i)
+      for (int j = 0; j < nv; ++j) {
+        if (j + 1 < nv) { endpoints.push_back(surface_.point(i, j)); endpoints.push_back(surface_.point(i, j + 1)); }
+        if (i + 1 < nu) { endpoints.push_back(surface_.point(i, j)); endpoints.push_back(surface_.point(i + 1, j)); }
+      }
+    net_.setSegments(endpoints);
+    points_.set(surface_.points);
+    netDirty_ = false;
+  }
+  context.renderer.drawLines(net_, look::kNetColor, look::kNetWidth);
+  context.renderer.drawPoints(points_, look::kControlPointColor, look::kControlPointSize);
+}
+
+// --- LinesObject ----------------------------------------------------------------
+
+void LinesObject::clear() {
+  endpoints_.clear();
+  dirty_ = true;
+  touch();
+}
+
+void LinesObject::addPolyline(std::span<const Vec3> points, bool closed) {
+  for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+    endpoints_.push_back(points[i]);
+    endpoints_.push_back(points[i + 1]);
+  }
+  if (closed && points.size() > 2) {
+    endpoints_.push_back(points.back());
+    endpoints_.push_back(points.front());
+  }
+  dirty_ = true;
+  touch();
+}
+
+void LinesObject::addSegments(std::span<const Vec3> endpoints) {
+  endpoints_.insert(endpoints_.end(), endpoints.begin(), endpoints.end() - endpoints.size() % 2);
+  dirty_ = true;
+  touch();
+}
+
+Box3 LinesObject::bounds() const {
+  Box3 box;
+  for (const Vec3& p : endpoints_) box.extend(p);
+  return box;
+}
+
+void LinesObject::draw(const DrawContext& context) {
+  if (dirty_) {
+    buffers_.setSegments(endpoints_);
+    dirty_ = false;
+  }
+  context.renderer.drawLines(buffers_, color, width, depthBias);
+}
+
+// --- CurveObject ----------------------------------------------------------------
+
+CurveObject::CurveObject(std::string name, NurbsCurve curve, int samples)
+    : LinesObject(std::move(name)), curve_(std::move(curve)), samples_(samples) {
+  sampleCurve();
+}
+
+void CurveObject::sampleCurve() {
+  clear();
+  addPolyline(curve_.sample(samples_));
+  polygonDirty_ = true;
+}
+
+Box3 CurveObject::bounds() const {
+  Box3 box = LinesObject::bounds();
+  for (const Vec3& p : curve_.points) box.extend(p);
+  return box;
+}
+
+std::span<const Vec3> CurveObject::handles(const Style& style) const {
+  if (style.handles) return curve_.points;
+  return {};
+}
+
+void CurveObject::moveHandle(std::size_t index, const Vec3& position) {
+  if (index >= curve_.points.size()) return;
+  curve_.points[index] = position;
+  sampleCurve();
+}
+
+void CurveObject::draw(const DrawContext& context) {
+  LinesObject::draw(context);
+  if (!context.style.handles) return;
+  if (polygonDirty_) {
+    polygon_.setPolyline(curve_.points);
+    points_.set(curve_.points);
+    polygonDirty_ = false;
+  }
+  context.renderer.drawLines(polygon_, look::kNetColor, look::kNetWidth);
+  context.renderer.drawPoints(points_, look::kControlPointColor, look::kControlPointSize);
+}
+
+// --- PointsObject ---------------------------------------------------------------
+
+PointsObject::PointsObject(std::string name, std::vector<Vec3> points)
+    : Object(std::move(name)), points_(std::move(points)) {}
+
+void PointsObject::setPoints(std::vector<Vec3> points) {
+  points_ = std::move(points);
+  dirty_ = true;
+  touch();
+}
+
+Box3 PointsObject::bounds() const {
+  Box3 box;
+  for (const Vec3& p : points_) box.extend(p);
+  return box;
+}
+
+void PointsObject::draw(const DrawContext& context) {
+  if (dirty_) {
+    buffers_.set(points_);
+    dirty_ = false;
+  }
+  context.renderer.drawPoints(buffers_, color, size, depthBias);
+}
+
+// --- Scene ----------------------------------------------------------------------
+
+std::shared_ptr<Object> Scene::find(std::string_view name) const {
+  for (const auto& object : objects)
+    if (object->name == name) return object;
+  return nullptr;
+}
+
+void Scene::remove(const Object& object) {
+  std::erase_if(objects, [&](const auto& o) { return o.get() == &object; });
+}
+
+Box3 Scene::bounds() const {
+  Box3 box;
+  for (const auto& object : objects)
+    if (object->visible) box.extend(object->bounds());
+  return box;
+}
+
+Range Scene::fieldRange(const Style& style) const {
+  if (style.rangeMode == RangeMode::Manual) return style.range;
+
+  // Fingerprint of everything the range depends on besides the style.
+  std::uint64_t stamp = 1469598103934665603ull;  // FNV-1a over (object, revision) pairs
+  const auto mix = [&](std::uint64_t v) { stamp = (stamp ^ v) * 1099511628211ull; };
+  for (const auto& object : objects) {
+    if (!object->visible) continue;
+    mix(std::uint64_t(reinterpret_cast<std::uintptr_t>(object.get())));
+    mix(object->revision());
+  }
+  RangeCache& c = rangeCache_;
+  if (c.stamp == stamp && c.field == style.field && c.mode == style.rangeMode && c.cutoff == style.cutoff)
+    return c.range;
+
+  std::vector<double> values;
+  for (const auto& object : objects) {
+    if (!object->visible) continue;
+    const auto f = object->field(style.field);
+    values.insert(values.end(), f.begin(), f.end());
+  }
+  Range range;
+  if (style.rangeMode == RangeMode::Robust) {
+    range = symmetricRange(values, style.cutoff);
+  } else {
+    bool any = false;
+    for (double v : values) {
+      if (!std::isfinite(v)) continue;
+      range.min = any ? std::min(range.min, v) : v;
+      range.max = any ? std::max(range.max, v) : v;
+      any = true;
+    }
+  }
+  c = {style.field, style.rangeMode, style.cutoff, stamp, range};
+  return range;
+}
+
+void Scene::draw(Renderer& renderer, const View& view, const Style& style) const {
+  const DrawContext context{renderer, view, style,
+                            style.shading == Shading::Field ? fieldRange(style) : Range{}};
+  for (const auto& object : objects)
+    if (object->visible) object->draw(context);
+}
+
+}  // namespace af

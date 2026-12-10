@@ -1,0 +1,60 @@
+// Platform services that differ between the browser and the desktop:
+// start-up options, opening / saving / fetching files.
+//
+// In the browser there is no file system and all of these are asynchronous,
+// so the interface is callback-based on both platforms.  Callbacks run on the
+// main thread, between frames.
+#pragma once
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace af {
+
+// A file held in memory.
+struct File {
+  std::string name;  // file name without directories, e.g. "bunny.obj"
+  std::string data;  // the raw bytes
+};
+
+namespace platform {
+
+// Record the command line (desktop).  Called by App::run().
+void init(int argc, char** argv);
+
+// A start-up option: the URL query parameter `?name=value` in the browser,
+// the argument `--name=value` (or `--name`, giving "") on the desktop.
+std::optional<std::string> option(std::string_view name);
+
+// Files to load at start-up: every `file` URL parameter in the browser
+// (URLs relative to the page), the positional arguments on the desktop.
+std::vector<std::string> startupFiles();
+
+// Whether openFile() can show a file dialog (browser: yes, desktop: no —
+// there, files are dropped onto the window or given on the command line).
+bool hasFileDialog();
+
+// Let the user choose a file.  `accept` lists the offered extensions, e.g.
+// ".obj,.ply,.stl".  `done` is called if a file was chosen and read.
+void openFile(std::string_view accept, std::function<void(File)> done);
+
+// Hand a file to the user: a download in the browser, a file in the current
+// directory on the desktop.
+void saveFile(std::string_view name, std::string_view data);
+
+// Load a URL (browser) or a path (desktop).
+void fetch(std::string_view location, std::function<void(File)> done,
+           std::function<void(std::string error)> failed);
+
+// Called with every file dropped onto the window / canvas.
+void onDrop(std::function<void(File)> handler);
+
+// Called after any of the asynchronous callbacks above has run, so that the
+// application can redraw.
+void onActivity(std::function<void()> handler);
+
+}  // namespace platform
+}  // namespace af

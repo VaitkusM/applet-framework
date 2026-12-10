@@ -1,0 +1,420 @@
+#include <af/app.hh>
+
+#include <af/commands.hh>
+#include <af/gl.hh>
+
+#include <GLFW/glfw3.h>
+#include <imgui_impl_glfw.h>
+#include <imgui_impl_opengl3.h>
+#include <stb_image_write.h>
+
+#if defined(__EMSCRIPTEN__)
+#  include <GLFW/emscripten_glfw3.h>
+#  include <emscripten.h>
+#endif
+
+#include <cstdio>
+#include <deque>
+#include <limits>
+#include <stdexcept>
+
+namespace af {
+namespace {
+
+// After the last input event, keep drawing for this long so that Dear ImGui's
+// delayed reactions (tooltips, fading highlights) still appear.
+constexpr double kSettleSeconds = 0.6;
+constexpr double kStatusSeconds = 4.0;
+constexpr double kNever = std::numeric_limits<double>::infinity();
+
+// GLFW callbacks carry no user data that is safe to use alongside Dear ImGui's
+// backend, and there is exactly one application per process.
+App* theApp = nullptr;
+
+}  // namespace
+
+struct App::Impl {
+  GLFWwindow* window = nullptr;
+
+  // Render on demand.
+  bool redraw = true;        // a frame was requested explicitly
+  double lastActivity = 0;   // time of the last input event
+  double wakeAt = kNever;    // time of the next scheduled frame (status expiry)
+
+  // Sidebar.
+  bool sidebarOpen = true;        // user's choice
+  bool sidebarShown = false;      // drawn this frame
+  bool sidebarWasShown = false;   // drawn in the previous frame
+  float sidebarWidth = 340.0f;
+
+  std::string statusText;
+  double statusUntil = 0;
+
+  // Extra views requested by viewWidget() this frame.  A deque keeps element
+  // addresses stable; they are handed to ImGui draw callbacks.
+  struct SubView {
+    App* app;
+    View* view;
+    Vec3 background;
+    std::function<void(Renderer&)> draw;
+  };
+  std::deque<SubView> subViews;
+
+  float framebufferScale = 1.0f;
+  int framebufferHeight = 1;
+
+  std::function<void(File)> deliver;  // hands a file to App::onFile, reporting errors
+
+  void drawFrame(App& app);
+  static void drawSubView(const ImDrawList*, const ImDrawCmd* command);
+};
+
+App::App() : App(Config{}) {}
+App::App(Config c) : config(std::move(c)), impl_(std::make_unique<Impl>()) {}
+
+App::~App() {
+  if (!impl_->window) return;
+  // GL objects must go while the context is still alive.
+  scene.clear();
+  renderer_.reset();
+  ImGui_ImplOpenGL3_Shutdown();
+  ImGui_ImplGlfw_Shutdown();
+  ImGui::DestroyContext();
+  glfwDestroyWindow(impl_->window);
+  glfwTerminate();
+  theApp = nullptr;
+}
+
+void App::requestRedraw() {
+  impl_->redraw = true;
+#if !defined(__EMSCRIPTEN__)
+  if (impl_->window) glfwPostEmptyEvent();  // wake glfwWaitEvents
+#endif
+}
+
+void App::status(std::string message) {
+  std::printf("%s\n", message.c_str());
+  std::fflush(stdout);
+  impl_->statusText = std::move(message);
+  if (impl_->window) {
+    impl_->statusUntil = glfwGetTime() + kStatusSeconds;
+    impl_->wakeAt = impl_->statusUntil;  // one more frame to erase it
+  }
+  requestRedraw();
+}
+
+// --- GUI helpers ------------------------------------------------------------------
+
+bool App::beginSidebar(const char* title) {
+  Impl& s = *impl_;
+  const ImGuiViewport* viewport = ImGui::GetMainViewport();
+  if (!s.sidebarOpen) {
+    // A small button in the corner brings the sidebar back.
+    ImGui::SetNextWindowPos(viewport->WorkPos);
+    ImGui::Begin("##af-sidebar-toggle", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::PushID(title);
+    if (ImGui::Button(">")) s.sidebarOpen = true;
+    ImGui::PopID();
+    ImGui::SetItemTooltip("Show %s", title);
+    ImGui::End();
+    return false;
+  }
+  // Pinned to the left edge at full height; only the width can be changed.
+  const float height = viewport->WorkSize.y;
+  ImGui::SetNextWindowPos(viewport->WorkPos);
+  ImGui::SetNextWindowSize({s.sidebarWidth, height});
+  ImGui::SetNextWindowSizeConstraints({180.0f, height}, {std::max(180.0f, 0.7f * viewport->WorkSize.x), height});
+  const bool visible = ImGui::Begin(title, &s.sidebarOpen,
+                                    ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+                                        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
+                                        ImGuiWindowFlags_NoBringToFrontOnFocus);
+  s.sidebarWidth = ImGui::GetWindowWidth();
+  s.sidebarShown = true;
+  if (!visible) {
+    ImGui::End();
+    return false;
+  }
+  // Leave room for the labels to the right of the widgets.
+  ImGui::PushItemWidth(0.55f * ImGui::GetWindowWidth());
+  return true;
+}
+
+void App::endSidebar() {
+  ImGui::PopItemWidth();
+  ImGui::End();
+}
+
+bool App::viewWidget(View& subView, const Vec3& background, std::function<void(Renderer&)> draw) {
+  const ImVec2 position = ImGui::GetCursorScreenPos();
+  ImVec2 size = ImGui::GetContentRegionAvail();
+  size.x = std::max(size.x, 16.0f);
+  size.y = std::max(size.y, 16.0f);
+  subView.rect = {position.x, position.y, size.x, size.y};
+
+  // An invisible button claims the mouse over the view, so that dragging in
+  // it neither moves the window nor reaches the main view.
+  ImGui::InvisibleButton("##af-view", size,
+                         ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
+                             ImGuiButtonFlags_MouseButtonMiddle);
+  ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);  // the wheel zooms instead of scrolling the window
+  const bool hovered = ImGui::IsItemHovered();
+  subView.navigate(hovered);
+
+  // Draw it when ImGui renders this window, so that overlapping windows are
+  // layered correctly; afterwards ImGui restores its own GL state.
+  Impl::SubView& entry = impl_->subViews.emplace_back(Impl::SubView{this, &subView, background, std::move(draw)});
+  ImDrawList* drawList = ImGui::GetWindowDrawList();
+  drawList->AddCallback(&Impl::drawSubView, &entry);
+  drawList->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+  return hovered;
+}
+
+void App::Impl::drawSubView(const ImDrawList*, const ImDrawCmd* command) {
+  const auto& entry = *static_cast<const SubView*>(command->UserCallbackData);
+  const Impl& s = *entry.app->impl_;
+  Renderer& renderer = entry.app->renderer();
+  renderer.setView(*entry.view, s.framebufferScale, s.framebufferHeight);
+  renderer.clear(entry.background);
+  if (entry.draw) entry.draw(renderer);
+}
+
+// --- Frame --------------------------------------------------------------------------
+
+void App::Impl::drawFrame(App& app) {
+  ImGuiIO& io = ImGui::GetIO();
+  ImGui_ImplOpenGL3_NewFrame();
+  ImGui_ImplGlfw_NewFrame();
+  ImGui::NewFrame();
+
+  // The main view takes what the menu bar and the sidebar left over in the
+  // previous frame (their sizes are only known once they have been built).
+  const ImGuiViewport* viewport = ImGui::GetMainViewport();
+  const float left = sidebarWasShown ? sidebarWidth : 0.0f;
+  app.view.rect = {viewport->WorkPos.x + left, viewport->WorkPos.y,
+                   std::max(viewport->WorkSize.x - left, 1.0f), std::max(viewport->WorkSize.y, 1.0f)};
+  subViews.clear();
+  sidebarShown = false;
+
+  app.gui();
+  sidebarWasShown = sidebarShown;
+
+  // Mouse: editing first, the camera gets what editing does not use.
+  const bool hovered = !io.WantCaptureMouse && app.view.rect.contains(io.MousePos.x, io.MousePos.y);
+  const HandleEditor::Result edit = app.editor.update(app.scene, app.view, app.style, hovered);
+  if (edit.modified)
+    if (const auto object = app.editor.selectedObject()) app.onEdit(*object, app.editor.selectedHandle());
+  app.view.navigate(hovered && !edit.captured);
+
+  // Keyboard shortcuts, unless the user is typing into a widget.
+  if (!io.WantTextInput) {
+    for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_NamedKey_END; ++key) {
+      const bool isMouse = key >= ImGuiKey_MouseLeft && key <= ImGuiKey_MouseWheelY;
+      if (!isMouse && ImGui::IsKeyPressed(ImGuiKey(key), false)) app.onKey(ImGuiKey(key));
+    }
+  }
+
+  if (glfwGetTime() < statusUntil) {
+    const ImVec2 at{app.view.rect.x + 10.0f, app.view.rect.y + app.view.rect.h - ImGui::GetFontSize() - 10.0f};
+    ImGui::GetBackgroundDrawList()->AddText(at, IM_COL32(255, 255, 255, 230), statusText.c_str());
+  }
+  ImGui::Render();
+
+  // Scene first, the interface on top of it.
+  int width = 0, height = 0;
+  glfwGetFramebufferSize(window, &width, &height);
+  framebufferScale = io.DisplayFramebufferScale.x;
+  framebufferHeight = height;
+  glDisable(GL_SCISSOR_TEST);
+  glViewport(0, 0, width, height);
+  glClearColor(float(app.config.background.x()), float(app.config.background.y()),
+               float(app.config.background.z()), 1.0f);
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+  Renderer& renderer = app.renderer();
+  renderer.setView(app.view, framebufferScale, framebufferHeight);
+  renderer.clear(app.config.background);
+  app.scene.draw(renderer, app.view, app.style);
+  app.editor.draw(renderer, app.view);
+  app.draw(renderer);
+
+  glDisable(GL_SCISSOR_TEST);
+  glViewport(0, 0, width, height);
+  ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+  ++app.frames_;
+}
+
+// Show the frame just drawn.  A browser presents the canvas by itself when
+// the frame callback returns.
+static void present([[maybe_unused]] GLFWwindow* window) {
+#if !defined(__EMSCRIPTEN__)
+  glfwSwapBuffers(window);
+#endif
+}
+
+void App::renderFrame() {
+  impl_->drawFrame(*this);
+  present(impl_->window);
+}
+
+std::string App::screenshot() {
+  // Read the frame back before it is presented: afterwards the contents of
+  // the back buffer are undefined (and cleared, in a browser).
+  impl_->drawFrame(*this);
+  int width = 0, height = 0;
+  glfwGetFramebufferSize(impl_->window, &width, &height);
+  std::vector<unsigned char> pixels(std::size_t(width) * std::size_t(height) * 4);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+  present(impl_->window);
+
+  // GL rows run bottom-up, PNG rows top-down: write with a negative stride.
+  std::string png;
+  const auto append = [](void* context, void* data, int size) {
+    static_cast<std::string*>(context)->append(static_cast<const char*>(data), std::size_t(size));
+  };
+  stbi_write_png_to_func(append, &png, width, height, 4,
+                         pixels.data() + std::size_t(width) * 4 * std::size_t(height - 1), -width * 4);
+  return png;
+}
+
+void App::frame() {
+  Impl& s = *impl_;
+  const auto isActive = [&] {
+    const double now = glfwGetTime();
+    return s.redraw || now - s.lastActivity < kSettleSeconds || now >= s.wakeAt ||
+           ImGui::GetIO().WantTextInput;  // a text cursor blinks
+  };
+#if defined(__EMSCRIPTEN__)
+  glfwPollEvents();
+#else
+  // Sleep until something happens instead of spinning.
+  if (isActive()) glfwPollEvents();
+  else glfwWaitEventsTimeout(0.25);
+#endif
+  if (!isActive()) return;
+  s.redraw = false;
+  if (glfwGetTime() >= s.wakeAt) s.wakeAt = kNever;
+  renderFrame();
+}
+
+int App::run(int argc, char** argv) {
+  Impl& s = *impl_;
+  theApp = this;
+  platform::init(argc, argv);
+
+  glfwSetErrorCallback([](int, const char* description) { std::fprintf(stderr, "GLFW: %s\n", description); });
+  if (!glfwInit()) return 1;
+#if defined(__EMSCRIPTEN__)
+  const char* glslVersion = "#version 300 es";
+  glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_ES_API);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+  emscripten::glfw3::SetNextWindowCanvasSelector("#canvas");
+#else
+  const char* glslVersion = "#version 330 core";
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+  glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+  glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);  // required on macOS
+#endif
+  glfwWindowHint(GLFW_SAMPLES, 4);  // antialiasing
+
+  const float monitorScale = ImGui_ImplGlfw_GetContentScaleForMonitor(glfwGetPrimaryMonitor());
+  s.window = glfwCreateWindow(int(config.width * monitorScale), int(config.height * monitorScale),
+                              config.title.c_str(), nullptr, nullptr);
+  if (!s.window) {
+    glfwTerminate();
+    return 1;
+  }
+  glfwMakeContextCurrent(s.window);
+#if defined(__EMSCRIPTEN__)
+  // The canvas follows the size of the browser window (the page embeds the
+  // applet full-size; host pages embed that page in an iframe).
+  emscripten::glfw3::MakeCanvasResizable(s.window, "window");
+#else
+  glfwSwapInterval(1);
+  if (!gladLoadGL(glfwGetProcAddress)) return 1;
+#endif
+
+  // Any input wakes the render loop.  Installed before Dear ImGui's backend,
+  // which chains to the callbacks it finds.
+  static const auto wake = [] {
+    if (theApp) theApp->impl_->lastActivity = glfwGetTime();
+  };
+  glfwSetKeyCallback(s.window, [](GLFWwindow*, int, int, int, int) { wake(); });
+  glfwSetCharCallback(s.window, [](GLFWwindow*, unsigned) { wake(); });
+  glfwSetMouseButtonCallback(s.window, [](GLFWwindow*, int, int, int) { wake(); });
+  glfwSetCursorPosCallback(s.window, [](GLFWwindow*, double, double) { wake(); });
+  glfwSetScrollCallback(s.window, [](GLFWwindow*, double, double) { wake(); });
+  glfwSetCursorEnterCallback(s.window, [](GLFWwindow*, int) { wake(); });
+  glfwSetWindowFocusCallback(s.window, [](GLFWwindow*, int) { wake(); });
+  glfwSetWindowSizeCallback(s.window, [](GLFWwindow*, int, int) { wake(); });
+  glfwSetFramebufferSizeCallback(s.window, [](GLFWwindow*, int, int) { wake(); });
+  glfwSetWindowContentScaleCallback(s.window, [](GLFWwindow*, float, float) { wake(); });
+#if !defined(__EMSCRIPTEN__)
+  glfwSetWindowRefreshCallback(s.window, [](GLFWwindow*) { wake(); });
+  glfwSetDropCallback(s.window, [](GLFWwindow*, int count, const char** paths) {
+    for (int i = 0; i < count && theApp; ++i)
+      platform::fetch(paths[i], theApp->impl_->deliver,
+                      [](std::string error) { if (theApp) theApp->status(std::move(error)); });
+  });
+#endif
+
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  ImGuiIO& io = ImGui::GetIO();
+  io.IniFilename = nullptr;  // no layout file: applets start the same way every time
+  io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+  io.Fonts->AddFontDefaultVector();  // the embedded scalable font: crisp at any pixel density
+  ImGui::StyleColorsDark();
+  ImGui::GetStyle().FontSizeBase = 15.0f;
+  ImGui::GetStyle().ScaleAllSizes(monitorScale);
+  ImGui::GetStyle().FontScaleDpi = monitorScale;
+  ImGui_ImplGlfw_InitForOpenGL(s.window, true);
+#if defined(__EMSCRIPTEN__)
+  ImGui_ImplGlfw_InstallEmscriptenCallbacks(s.window, "#canvas");
+#endif
+  ImGui_ImplOpenGL3_Init(glslVersion);
+
+  renderer_ = std::make_unique<Renderer>();
+  s.sidebarOpen = !platform::option("embed").has_value();
+
+  // Files arrive asynchronously; a failure to read one must not end the applet.
+  s.deliver = [this](File file) {
+    try {
+      onFile(std::move(file));
+    } catch (const std::exception& e) {
+      status(e.what());
+    }
+  };
+  platform::onDrop(s.deliver);
+  platform::onActivity([this] { requestRedraw(); });
+  registerCommands();
+
+  setup();
+  for (const std::string& location : platform::startupFiles())
+    platform::fetch(location, s.deliver,
+                    [this, location](std::string error) { status("Cannot load " + location + ": " + error); });
+
+#if !defined(__EMSCRIPTEN__)
+  // `--screenshot=file.png`: draw the start-up state, save it and quit.  Used
+  // by tests and for documentation images.
+  if (const auto path = platform::option("screenshot")) {
+    for (int i = 0; i < 3; ++i) renderFrame();  // let the interface layout settle
+    platform::saveFile(*path, screenshot());
+    return 0;
+  }
+#endif
+
+#if defined(__EMSCRIPTEN__)
+  // The browser calls frame() once per display refresh; this call never returns.
+  emscripten_set_main_loop_arg([](void* app) { static_cast<App*>(app)->frame(); }, this, 0, true);
+#else
+  while (!glfwWindowShouldClose(s.window)) frame();
+#endif
+  return 0;
+}
+
+}  // namespace af

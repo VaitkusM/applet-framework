@@ -1,0 +1,163 @@
+#include <af/edit.hh>
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace af {
+namespace {
+
+// Closest point on the line (linePoint, lineDirection) to the line of `ray`.
+// Returns linePoint when the two are (nearly) parallel.
+Vec3 closestPointOnLine(const Vec3& linePoint, const Vec3& lineDirection, const Ray& ray) {
+  const double a = lineDirection.dot(lineDirection);
+  const double b = lineDirection.dot(ray.direction);
+  const double c = ray.direction.dot(ray.direction);
+  const Vec3 w = linePoint - ray.origin;
+  const double d = lineDirection.dot(w), e = ray.direction.dot(w);
+  const double denominator = a * c - b * b;
+  if (denominator < 1e-7) return linePoint;
+  return linePoint + lineDirection * ((b * e - c * d) / denominator);
+}
+
+// Distance from p to the segment ab, all in pixels.
+double distanceToSegment(const Vec2& p, const Vec2& a, const Vec2& b) {
+  const Vec2 ab = b - a;
+  const double length2 = ab.squaredNorm();
+  const double t = length2 > 0 ? std::clamp((p - a).dot(ab) / length2, 0.0, 1.0) : 0.0;
+  return (p - (a + t * ab)).norm();
+}
+
+}  // namespace
+
+void HandleEditor::clear() {
+  object_.reset();
+  drag_ = Drag::None;
+}
+
+double HandleEditor::arrowLength(const View& view) const {
+  // A tenth of the view's diagonal, measured at the depth of the handle.
+  return 0.1 * std::hypot(view.rect.w, view.rect.h) * view.worldPerPixel(position_);
+}
+
+int HandleEditor::pickAxis(const View& view, const Vec2& mouse) const {
+  const double length = arrowLength(view);
+  const Vec3 base = view.project(position_);
+  int best = -1;
+  double bestDistance = pickRadius;
+  for (int axis = 0; axis < 3; ++axis) {
+    const Vec3 tip = view.project(position_ + length * Vec3::Unit(axis));
+    if (base.z() > 1 || tip.z() > 1) continue;  // behind the eye
+    const double d = distanceToSegment(mouse, base.head<2>(), tip.head<2>());
+    if (d <= bestDistance) {
+      bestDistance = d;
+      best = axis;
+    }
+  }
+  return best;
+}
+
+HandleEditor::Result HandleEditor::update(Scene& scene, const View& view, const Style& style,
+                                          bool hovered) {
+  const ImGuiIO& io = ImGui::GetIO();
+  const Vec2 mouse(io.MousePos.x, io.MousePos.y);
+  const bool select = io.KeyShift || clickSelects;
+  Result result;
+
+  // Re-read the selected handle: the object may have changed or disappeared.
+  std::shared_ptr<Object> object = object_.lock();
+  if (object) {
+    const auto handles = object->handles(style);
+    const bool alive = object->visible && handle_ < handles.size() &&
+                       std::find(scene.objects.begin(), scene.objects.end(), object) != scene.objects.end();
+    if (alive) {
+      position_ = handles[handle_];
+    } else {
+      clear();
+      object.reset();
+    }
+  }
+
+  // A drag in progress.
+  if (drag_ != Drag::None) {
+    if (!object || !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+      drag_ = Drag::None;
+      return result;
+    }
+    result.captured = true;
+    if (io.MouseDelta.x == 0 && io.MouseDelta.y == 0) return result;
+    Vec3 target = position_;
+    if (drag_ == Drag::Axis) {
+      const Vec3 axis = Vec3::Unit(axis_);
+      const Vec3 p = closestPointOnLine(grabbed_, axis, view.ray(mouse));
+      target[axis_] = origin_[axis_] + (p - grabbed_).dot(axis);
+    } else {
+      // Follow the cursor at the handle's current depth.
+      target = view.unproject({mouse.x(), mouse.y(), view.project(position_).z()});
+    }
+    if (target.allFinite() && target != position_) {
+      object->moveHandle(handle_, target);
+      position_ = target;
+      result.modified = true;
+    }
+    return result;
+  }
+
+  if (!hovered || !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) return result;
+
+  // Start a drag of the selected handle.
+  if (object && io.KeyCtrl) {
+    drag_ = Drag::Screen;
+    result.captured = true;
+    return result;
+  }
+  if (!select) return result;
+  if (object) {
+    if (const int axis = pickAxis(view, mouse); axis >= 0) {
+      drag_ = Drag::Axis;
+      axis_ = axis;
+      grabbed_ = closestPointOnLine(position_, Vec3::Unit(axis), view.ray(mouse));
+      origin_ = position_;
+      result.captured = true;
+      return result;
+    }
+  }
+
+  // Select the handle under the cursor: of all handles within the pick radius,
+  // the one closest to the viewer.
+  std::shared_ptr<Object> bestObject;
+  std::size_t bestHandle = 0;
+  double bestDepth = std::numeric_limits<double>::infinity();
+  for (const auto& candidate : scene.objects) {
+    if (!candidate->visible) continue;
+    const auto handles = candidate->handles(style);
+    for (std::size_t i = 0; i < handles.size(); ++i) {
+      const Vec3 p = view.project(handles[i]);
+      if (p.z() < 0 || p.z() > 1 || p.z() >= bestDepth) continue;
+      if ((p.head<2>() - mouse).squaredNorm() > double(pickRadius) * pickRadius) continue;
+      bestObject = candidate;
+      bestHandle = i;
+      bestDepth = p.z();
+    }
+  }
+  if (bestObject) {
+    object_ = bestObject;
+    handle_ = bestHandle;
+    position_ = bestObject->handles(style)[bestHandle];
+    result.captured = true;
+  } else {
+    clear();  // clicked empty space; the click is free for the camera
+  }
+  return result;
+}
+
+void HandleEditor::draw(Renderer& renderer, const View& view) {
+  if (object_.expired()) return;
+  const double length = arrowLength(view);
+  for (int axis = 0; axis < 3; ++axis)
+    renderer.drawArrow(position_, position_ + length * Vec3::Unit(axis), Vec3::Unit(axis));
+}
+
+}  // namespace af
