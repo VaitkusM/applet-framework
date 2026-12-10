@@ -11,6 +11,9 @@ bool display(Style& style, std::span<const char* const> fields) {
   static constexpr const char* kDefaultFields[] = {"mean", "gauss"};
   if (fields.empty()) fields = kDefaultFields;
   bool changed = false;
+  // An ID scope of its own: the applet may have widgets with the same labels
+  // ("Field", "Iso-lines", ...) elsewhere in the window.
+  ImGui::PushID("af::panels::display");
 
   static constexpr const char* kShadings[] = {"Plain", "Scalar field", "Slicing", "Isophotes", "Environment"};
   int shading = int(style.shading);
@@ -71,6 +74,7 @@ bool display(Style& style, std::span<const char* const> fields) {
                                  float(std::max(style.slicingScale * 0.01, 1e-9)), &kMin, &kMax, "%.6g");
     ImGui::SetItemTooltip("Stripe pairs per unit length");
   }
+  ImGui::PopID();
   return changed;
 }
 
