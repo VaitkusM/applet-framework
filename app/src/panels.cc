@@ -78,6 +78,39 @@ bool display(Style& style, std::span<const char* const> fields) {
   return changed;
 }
 
+bool color(const char* label, Vec3& value) {
+  float rgb[3] = {float(value.x()), float(value.y()), float(value.z())};
+  if (!ImGui::ColorEdit3(label, rgb, ImGuiColorEditFlags_NoInputs)) return false;
+  value = Vec3(rgb[0], rgb[1], rgb[2]);
+  return true;
+}
+
+bool markers(Style& style) {
+  ImGui::PushID("af::panels::markers");
+  bool changed = ImGui::Checkbox("Spheres and cylinders", &style.solidMarkers);
+  ImGui::SetItemTooltip("Draw control points as small spheres, control nets and curves as thin cylinders");
+  changed |= ImGui::SliderFloat("Point size", &style.pointSize, limits::kMinPointSize, limits::kMaxPointSize,
+                                "%.0f px", ImGuiSliderFlags_AlwaysClamp);
+  changed |= ImGui::SliderFloat("Net width", &style.netWidth, limits::kMinLineWidth, limits::kMaxLineWidth,
+                                "%.1f px", ImGuiSliderFlags_AlwaysClamp);
+  changed |= ImGui::SliderFloat("Curve width", &style.curveScale, limits::kMinCurveScale, limits::kMaxCurveScale,
+                                "x %.2f", ImGuiSliderFlags_AlwaysClamp);
+  ImGui::PopID();
+  return changed;
+}
+
+bool appearance(Style& style) {
+  bool changed = markers(style);
+  ImGui::PushID("af::panels::appearance");
+  changed |= color("Surface", style.color);
+  ImGui::SameLine();
+  changed |= color("Points", style.pointColor);
+  ImGui::SameLine();
+  changed |= color("Net", style.netColor);
+  ImGui::PopID();
+  return changed;
+}
+
 bool objects(Scene& scene) {
   bool changed = false;
   for (const auto& object : scene.objects) {

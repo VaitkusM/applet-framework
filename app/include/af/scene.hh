@@ -29,16 +29,14 @@ struct DrawContext {
   Range fieldRange;  // colour-map range of style.field over the whole scene
 };
 
-// Colours and sizes of control nets, as in the reference viewer.
+// Depth biases (see Renderer::drawLines) that keep flat lines visible on the
+// surface they lie on, and flat points visible on those lines.
 namespace look {
-inline const Vec3 kNetColor{0.3, 0.3, 1.0};
-inline const Vec3 kControlPointColor{1.0, 0.0, 1.0};
-inline constexpr float kNetWidth = 3.0f;
-inline constexpr float kControlPointSize = 8.0f;
-// Depth biases (see Renderer::drawLines) that keep lines visible on the
-// surface they lie on, and points visible on those lines.
 inline constexpr float kLineDepthBias = 1e-3f;
 inline constexpr float kPointDepthBias = 2e-3f;
+// A point set larger than this is drawn as flat dots even when the style asks
+// for spheres: a sphere costs 80 triangles.
+inline constexpr std::size_t kMaxSpheres = 20000;
 }  // namespace look
 
 class Object {
@@ -116,8 +114,9 @@ private:
 };
 
 // A tensor-product NURBS surface (Bézier and B-spline surfaces included),
-// shown as a tessellated mesh with its control net.  The control points are
-// handles; moving one re-tessellates the surface.
+// shown as a tessellated mesh with its control net (in the style's net and
+// point colours and sizes).  The control points are handles; moving one
+// re-tessellates the surface.
 class SurfaceObject : public MeshObject {
 public:
   // `resolution` is the number of sample points per parametric direction.
@@ -147,8 +146,8 @@ public:
   explicit LinesObject(std::string name) : Object(std::move(name)) {}
 
   Vec3 color{0.1, 0.1, 0.1};
-  float width = 2.0f;                     // in pixels
-  float depthBias = look::kLineDepthBias;  // see Renderer::drawLines
+  float width = 2.0f;                      // in pixels, times Style::curveScale
+  float depthBias = look::kLineDepthBias;  // of flat lines; see Renderer::drawLines
 
   void clear();
   // Append a polyline through `points` (closed: last joins first).

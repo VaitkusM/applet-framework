@@ -61,6 +61,50 @@ TriMesh makeArrow() {
   return mesh;
 }
 
+// The unit cylinder of drawTubes() as triangles of (angle, end, part)
+// vertices; see kTubeVertex for the meaning of `part`.
+std::vector<float> makeTubeShape() {
+  constexpr int kSides = 10;
+  constexpr float kTau = 6.28318530717958648f;
+  std::vector<float> shape;
+  const auto vertex = [&](int side, float end, float part) {
+    shape.insert(shape.end(), {kTau * float(side) / kSides, end, part});
+  };
+  for (int i = 0; i < kSides; ++i) {
+    // Wall: two triangles per side, counter-clockwise seen from outside.
+    vertex(i, 0, 1), vertex(i + 1, 0, 1), vertex(i + 1, 1, 1);
+    vertex(i, 0, 1), vertex(i + 1, 1, 1), vertex(i, 1, 1);
+    // End caps: fans around the axis.
+    vertex(i + 1, 0, 2), vertex(i, 0, 2), vertex(i, 0, 0);
+    vertex(i, 1, 2), vertex(i + 1, 1, 2), vertex(i, 1, 0);
+  }
+  return shape;
+}
+
+// The unit sphere of drawSpheres(): an icosahedron subdivided once (80
+// triangles), as a plain triangle list of unit vectors.
+std::vector<float> makeSphereShape() {
+  const double t = (1.0 + std::sqrt(5.0)) / 2.0;
+  const Vec3 corners[12] = {{-1, t, 0}, {1, t, 0}, {-1, -t, 0}, {1, -t, 0}, {0, -1, t}, {0, 1, t},
+                            {0, -1, -t}, {0, 1, -t}, {t, 0, -1}, {t, 0, 1}, {-t, 0, -1}, {-t, 0, 1}};
+  constexpr int faces[20][3] = {{0, 11, 5}, {0, 5, 1}, {0, 1, 7}, {0, 7, 10}, {0, 10, 11}, {1, 5, 9}, {5, 11, 4},
+                                {11, 10, 2}, {10, 7, 6}, {7, 1, 8}, {3, 9, 4}, {3, 4, 2}, {3, 2, 6}, {3, 6, 8},
+                                {3, 8, 9}, {4, 9, 5}, {2, 4, 11}, {6, 2, 10}, {8, 6, 7}, {9, 8, 1}};
+  std::vector<float> shape;
+  const auto triangle = [&](const Vec3& a, const Vec3& b, const Vec3& c) {
+    for (const Vec3* p : {&a, &b, &c}) {
+      const Vec3 unit = p->normalized();
+      shape.insert(shape.end(), {float(unit.x()), float(unit.y()), float(unit.z())});
+    }
+  };
+  for (const auto& f : faces) {
+    const Vec3 &a = corners[f[0]], &b = corners[f[1]], &c = corners[f[2]];
+    const Vec3 ab = a + b, bc = b + c, ca = c + a;  // edge midpoints (up to scale)
+    triangle(a, ab, ca), triangle(b, bc, ab), triangle(c, ca, bc), triangle(ab, bc, ca);
+  }
+  return shape;
+}
+
 // State every draw call relies on; Dear ImGui's renderer changes it each frame.
 void setCommonState() {
   glEnable(GL_DEPTH_TEST);
@@ -153,8 +197,16 @@ Renderer::Renderer()
     : meshShader_(shaders::kMeshVertex, shaders::kMeshFragment),
       lineShader_(shaders::kLineVertex, shaders::kLineFragment),
       pointShader_(shaders::kPointVertex, shaders::kPointFragment),
+      tubeShader_(shaders::kTubeVertex, shaders::kMarkerFragment),
+      sphereShader_(shaders::kSphereVertex, shaders::kMarkerFragment),
       // Loaded up front: a sampler must always have a complete texture bound.
-      environment_(Texture::fromImage({af_asset_environment_png, af_asset_environment_png_size})) {}
+      environment_(Texture::fromImage({af_asset_environment_png, af_asset_environment_png_size})) {
+  const std::vector<float> tube = makeTubeShape(), sphere = makeSphereShape();
+  tubeVertices_.set<float>(GL_ARRAY_BUFFER, tube);
+  sphereVertices_.set<float>(GL_ARRAY_BUFFER, sphere);
+  tubeVertexCount_ = GLsizei(tube.size() / 3);
+  sphereVertexCount_ = GLsizei(sphere.size() / 3);
+}
 
 void Renderer::setView(const View& view, float framebufferScale, int framebufferHeight) {
   view_ = view.camera.viewMatrix().cast<float>();
@@ -269,6 +321,46 @@ void Renderer::drawPoints(const PointBuffers& points, const Vec3& color, float s
   pointShader_.set("uColor", toFloat(color));
   glBindVertexArray(points.vao_.id());
   glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, points.count_);
+  glBindVertexArray(0);
+}
+
+void Renderer::setMarkerUniforms(const Shader& shader, const Vec3& color, float sizePixels) const {
+  shader.use();
+  shader.set("uView", view_);
+  shader.set("uProjection", projection_);
+  shader.set("uViewport", viewportPixels_);
+  shader.set("uSize", sizePixels * scale_);
+  shader.set("uColor", toFloat(color));
+}
+
+void Renderer::drawTubes(const LineBuffers& lines, const Vec3& color, float widthPixels) {
+  if (lines.empty()) return;
+  setCommonState();
+  setMarkerUniforms(tubeShader_, color, widthPixels);
+  // The instance attributes are those of the flat lines, one slot up: slot 0
+  // is the cylinder.  Set up on first use; the buffers keep their names.
+  lines.tubeVao_.bind();
+  if (!lines.tubeVaoReady_) {
+    VertexArray::attribute(0, tubeVertices_, 3);
+    VertexArray::attribute(1, lines.segments_, 3, 6 * sizeof(float), 0, 1);
+    VertexArray::attribute(2, lines.segments_, 3, 6 * sizeof(float), 3 * sizeof(float), 1);
+    lines.tubeVaoReady_ = true;
+  }
+  glDrawArraysInstanced(GL_TRIANGLES, 0, tubeVertexCount_, lines.count_);
+  glBindVertexArray(0);
+}
+
+void Renderer::drawSpheres(const PointBuffers& points, const Vec3& color, float sizePixels) {
+  if (points.empty()) return;
+  setCommonState();
+  setMarkerUniforms(sphereShader_, color, sizePixels);
+  points.sphereVao_.bind();
+  if (!points.sphereVaoReady_) {
+    VertexArray::attribute(0, sphereVertices_, 3);
+    VertexArray::attribute(1, points.points_, 3, 0, 0, 1);
+    points.sphereVaoReady_ = true;
+  }
+  glDrawArraysInstanced(GL_TRIANGLES, 0, sphereVertexCount_, points.count_);
   glBindVertexArray(0);
 }
 

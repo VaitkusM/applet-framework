@@ -3,6 +3,7 @@
 #include <af/app.hh>
 #include <af/commands.hh>
 
+#include <algorithm>
 #include <cstring>
 #include <optional>
 
@@ -45,6 +46,12 @@ Json styleToJson(const Style& s) {
   j["isolines"] = s.isolines;
   j["slicingDirection"] = toJson(s.slicingDirection);
   j["slicingScale"] = s.slicingScale;
+  j["solidMarkers"] = s.solidMarkers;
+  j["pointSize"] = s.pointSize;
+  j["netWidth"] = s.netWidth;
+  j["curveScale"] = s.curveScale;
+  j["pointColor"] = toJson(s.pointColor);
+  j["netColor"] = toJson(s.netColor);
   return j;
 }
 
@@ -64,6 +71,12 @@ void styleFromJson(const Json& j, Style& s) {
     else if (key == "isolines") s.isolines = value.get<int>();
     else if (key == "slicingDirection") s.slicingDirection = toVec3(value).normalized();
     else if (key == "slicingScale") s.slicingScale = value.get<double>();
+    else if (key == "solidMarkers") s.solidMarkers = value.get<bool>();
+    else if (key == "pointSize") s.pointSize = std::clamp(value.get<float>(), limits::kMinPointSize, limits::kMaxPointSize);
+    else if (key == "netWidth") s.netWidth = std::clamp(value.get<float>(), limits::kMinLineWidth, limits::kMaxLineWidth);
+    else if (key == "curveScale") s.curveScale = std::clamp(value.get<float>(), limits::kMinCurveScale, limits::kMaxCurveScale);
+    else if (key == "pointColor") s.pointColor = toVec3(value);
+    else if (key == "netColor") s.netColor = toVec3(value);
     else throw Error("unknown style option '" + key + "'");
   }
 }

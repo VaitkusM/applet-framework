@@ -79,6 +79,9 @@ class Hello : public af::App {
       ImGui::SeparatorText("Display");
       af::panels::display(style);
       ImGui::Checkbox("Second view (V)", &showSecondView_);
+      ImGui::SeparatorText("Appearance");
+      af::panels::appearance(style);
+      af::panels::color("Background", config.background);
       endSidebar();
     }
 

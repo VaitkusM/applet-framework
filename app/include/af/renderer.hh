@@ -48,6 +48,10 @@ public:
 private:
   friend class Renderer;
   VertexArray vao_;
+  // The same segments as instances of the renderer's cylinder; set up by
+  // Renderer::drawTubes on first use.
+  mutable VertexArray tubeVao_;
+  mutable bool tubeVaoReady_ = false;
   Buffer segments_;
   GLsizei count_ = 0;
 };
@@ -61,6 +65,10 @@ public:
 private:
   friend class Renderer;
   VertexArray vao_;
+  // The same points as instances of the renderer's sphere; set up by
+  // Renderer::drawSpheres on first use.
+  mutable VertexArray sphereVao_;
+  mutable bool sphereVaoReady_ = false;
   Buffer points_;
   GLsizei count_ = 0;
 };
@@ -89,11 +97,35 @@ public:
                  float depthBias = 0.0f);
   void drawPoints(const PointBuffers& points, const Vec3& color, float sizePixels,
                   float depthBias = 0.0f);
+  // The same segments as lit cylinders `widthPixels` thick, and the same
+  // points as lit spheres of diameter `sizePixels`: real geometry, sized on
+  // screen like the flat versions.  It needs no depth bias: a cylinder lying
+  // on a surface sticks out of it by half its thickness.
+  void drawTubes(const LineBuffers& lines, const Vec3& color, float widthPixels);
+  void drawSpheres(const PointBuffers& points, const Vec3& color, float sizePixels);
+  // Lines or tubes, dots or spheres, as `style.solidMarkers` says.
+  void drawLines(const LineBuffers& lines, const Vec3& color, float widthPixels, float depthBias,
+                 const Style& style) {
+    if (style.solidMarkers) drawTubes(lines, color, widthPixels);
+    else drawLines(lines, color, widthPixels, depthBias);
+  }
+  void drawPoints(const PointBuffers& points, const Vec3& color, float sizePixels, float depthBias,
+                  const Style& style) {
+    if (style.solidMarkers) drawSpheres(points, color, sizePixels);
+    else drawPoints(points, color, sizePixels, depthBias);
+  }
+
   // A lit arrow from `from` to `to`; its shaft radius is 1/50 of its length.
   void drawArrow(const Vec3& from, const Vec3& to, const Vec3& color);
 
 private:
-  Shader meshShader_, lineShader_, pointShader_;
+  Shader meshShader_, lineShader_, pointShader_, tubeShader_, sphereShader_;
+  // Unit shapes that drawTubes() / drawSpheres() instantiate: a cylinder as
+  // (angle, end) pairs, and a sphere as unit vectors.
+  Buffer tubeVertices_, sphereVertices_;
+  GLsizei tubeVertexCount_ = 0, sphereVertexCount_ = 0;
+
+  void setMarkerUniforms(const Shader& shader, const Vec3& color, float sizePixels) const;
   Texture environment_;        // sphere map of Shading::Environment
   MeshBuffers arrow_;          // unit arrow along +z, created on first use
 

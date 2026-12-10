@@ -79,7 +79,7 @@ What the base class gives you:
 |---|---|
 | `scene` | the objects that are drawn: `scene.add<af::MeshObject>(name, mesh)` etc. |
 | `view` | the main view and its camera (`view.camera.lookAlong(...)`, `fitView()`) |
-| `style` | how surfaces are shown: shading mode, wireframe, field, colour map, … |
+| `style` | how things are shown: shading mode, wireframe, field, colour map; size, colour and look (spheres and cylinders, or flat) of control points, nets and curves |
 | `editor` | picking and dragging of handles (mesh vertices, control points) |
 | `beginSidebar()` / `endSidebar()` | a panel docked to the left for the controls |
 | `viewWidget(view, background, draw)` | a second view inside any ImGui window |
@@ -154,7 +154,7 @@ on:
   workflow_dispatch:
 jobs:
   applet:
-    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.1.0   # the release your submodule is at
+    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.2.0   # the release your submodule is at
     with:
       applet: my-applet
     permissions: { contents: read, pages: write, id-token: write }

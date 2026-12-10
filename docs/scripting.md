@@ -250,6 +250,10 @@ Style options (an unknown key is an error):
 | `range` | `[min, max]`, for `"manual"` |
 | `isolines` | number of iso-lines across the range (0: none) |
 | `slicingDirection`, `slicingScale` | `[x, y, z]` and stripes per world unit, for `"slicing"` |
+| `solidMarkers` | `true`: control points as spheres, control nets and curves as cylinders; `false`: flat dots and lines |
+| `pointSize`, `netWidth` | diameter of control points and width of control net edges, in pixels (clamped to 2–30 and 1–15) |
+| `curveScale` | factor on the width of curves and other lines (clamped to 0.25–5) |
+| `pointColor`, `netColor` | `[r, g, b]` of control points and control net edges |
 
 ### Introspection and testing
 

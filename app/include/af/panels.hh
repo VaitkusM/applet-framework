@@ -12,6 +12,17 @@ namespace af::panels {
 // density).  `fields` lists the scalar fields offered for Shading::Field.
 bool display(Style& style, std::span<const char* const> fields = {});
 
+// How control structures and curves are drawn: as spheres and cylinders or
+// as flat dots and lines, and their sizes (kept within af::limits).
+bool markers(Style& style);
+
+// markers(), plus the colours of the surface, the control points and the
+// control net.
+bool appearance(Style& style);
+
+// A colour editor for a Vec3 with components in [0, 1].
+bool color(const char* label, Vec3& value);
+
 // The list of objects with visibility checkboxes.  Returns true on change.
 bool objects(Scene& scene);
 

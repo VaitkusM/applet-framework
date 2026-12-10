@@ -137,8 +137,9 @@ void SurfaceObject::draw(const DrawContext& context) {
     points_.set(surface_.points);
     netDirty_ = false;
   }
-  context.renderer.drawLines(net_, look::kNetColor, look::kNetWidth, look::kLineDepthBias);
-  context.renderer.drawPoints(points_, look::kControlPointColor, look::kControlPointSize, look::kPointDepthBias);
+  const Style& style = context.style;
+  context.renderer.drawLines(net_, style.netColor, style.netWidth, look::kLineDepthBias, style);
+  context.renderer.drawPoints(points_, style.pointColor, style.pointSize, look::kPointDepthBias, style);
 }
 
 // --- LinesObject ----------------------------------------------------------------
@@ -179,7 +180,7 @@ void LinesObject::draw(const DrawContext& context) {
     buffers_.setSegments(endpoints_);
     dirty_ = false;
   }
-  context.renderer.drawLines(buffers_, color, width, depthBias);
+  context.renderer.drawLines(buffers_, color, width * context.style.curveScale, depthBias, context.style);
 }
 
 // --- CurveObject ----------------------------------------------------------------
@@ -220,8 +221,9 @@ void CurveObject::draw(const DrawContext& context) {
     points_.set(curve_.points);
     polygonDirty_ = false;
   }
-  context.renderer.drawLines(polygon_, look::kNetColor, look::kNetWidth, look::kLineDepthBias);
-  context.renderer.drawPoints(points_, look::kControlPointColor, look::kControlPointSize, look::kPointDepthBias);
+  const Style& style = context.style;
+  context.renderer.drawLines(polygon_, style.netColor, style.netWidth, look::kLineDepthBias, style);
+  context.renderer.drawPoints(points_, style.pointColor, style.pointSize, look::kPointDepthBias, style);
 }
 
 // --- PointsObject ---------------------------------------------------------------
@@ -246,7 +248,10 @@ void PointsObject::draw(const DrawContext& context) {
     buffers_.set(points_);
     dirty_ = false;
   }
-  context.renderer.drawPoints(buffers_, color, size, depthBias);
+  if (context.style.solidMarkers && points_.size() <= look::kMaxSpheres)
+    context.renderer.drawSpheres(buffers_, color, size);
+  else
+    context.renderer.drawPoints(buffers_, color, size, depthBias);
 }
 
 // --- Scene ----------------------------------------------------------------------

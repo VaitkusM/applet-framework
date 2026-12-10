@@ -229,4 +229,83 @@ void main() {
 }
 )glsl";
 
+// --- Solid markers --------------------------------------------------------------
+// Lines as cylinders and points as spheres: one instance of a small unit
+// shape per segment / point, built in eye space with a radius that covers a
+// given number of pixels at the marker's depth.  Being real geometry they are
+// lit, and hide and are hidden correctly.
+
+// World (= eye space) length that one framebuffer pixel covers at eye-space
+// position p.  The clip-space w is the depth under a perspective projection
+// and 1 under an orthographic one, which makes one formula serve both.
+#define AF_PIXEL_LENGTH \
+  "float pixelLength(vec3 p) {\n" \
+  "  return abs((uProjection * vec4(p, 1.0)).w) * 2.0 / (uViewport.y * uProjection[1][1]);\n" \
+  "}\n"
+
+inline constexpr char kTubeVertex[] =
+    R"glsl(
+layout(location = 0) in vec3 aShape;  // (angle around the axis, end: 0 or 1, part: see below)
+layout(location = 1) in vec3 aStart;  // per instance
+layout(location = 2) in vec3 aEnd;    // per instance
+
+uniform mat4 uView;
+uniform mat4 uProjection;
+uniform vec2 uViewport;  // size of the view in framebuffer pixels
+uniform float uSize;     // diameter in framebuffer pixels
+
+out vec3 vNormal;  // eye space
+)glsl" AF_PIXEL_LENGTH R"glsl(
+// aShape.z: 1 = on the wall of the cylinder, 2 = rim of an end cap,
+// 0 = centre of an end cap.
+void main() {
+  vec3 a = (uView * vec4(aStart, 1.0)).xyz;
+  vec3 b = (uView * vec4(aEnd, 1.0)).xyz;
+  vec3 axis = b - a;
+  float len = length(axis);
+  vec3 t = len > 0.0 ? axis / len : vec3(0.0, 0.0, 1.0);
+  // Any frame around the axis will do.
+  vec3 u = normalize(cross(t, abs(t.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
+  vec3 v = cross(t, u);
+
+  vec3 center = mix(a, b, aShape.y);
+  vec3 radial = cos(aShape.x) * u + sin(aShape.x) * v;
+  float radius = aShape.z > 0.5 ? 0.5 * uSize * pixelLength(center) : 0.0;
+  vNormal = aShape.z == 1.0 ? radial : (aShape.y > 0.5 ? t : -t);
+  gl_Position = uProjection * vec4(center + radius * radial, 1.0);
+}
+)glsl";
+
+inline constexpr char kSphereVertex[] =
+    R"glsl(
+layout(location = 0) in vec3 aUnit;    // point of the unit sphere
+layout(location = 1) in vec3 aCenter;  // per instance
+
+uniform mat4 uView;
+uniform mat4 uProjection;
+uniform vec2 uViewport;  // size of the view in framebuffer pixels
+uniform float uSize;     // diameter in framebuffer pixels
+
+out vec3 vNormal;  // eye space
+)glsl" AF_PIXEL_LENGTH R"glsl(
+void main() {
+  vec3 center = (uView * vec4(aCenter, 1.0)).xyz;
+  vNormal = aUnit;  // the sphere need not turn with the camera
+  gl_Position = uProjection * vec4(center + 0.5 * uSize * pixelLength(center) * aUnit, 1.0);
+}
+)glsl";
+
+// Shared by tubes and spheres: the headlight shading of the surfaces.
+inline constexpr char kMarkerFragment[] = R"glsl(
+in vec3 vNormal;
+uniform vec3 uColor;
+out vec4 fragColor;
+void main() {
+  vec3 n = normalize(vNormal);
+  fragColor = vec4(uColor * (0.2 + 0.8 * max(n.z, 0.0)), 1.0);
+}
+)glsl";
+
+#undef AF_PIXEL_LENGTH
+
 }  // namespace af::shaders

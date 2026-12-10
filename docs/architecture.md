@@ -81,6 +81,10 @@ Three shader programs (`app/src/shaders.hh`):
 - **Lines** and **points**: one instance per segment / point, expanded in the
   vertex shader to a screen-space quad of constant pixel size (WebGL cannot
   draw wide lines).
+- **Tubes** and **spheres** (`Style::solidMarkers`): the same instances drawn
+  as a small cylinder or sphere mesh whose radius is computed per vertex to
+  cover a given number of pixels. They are real, lit geometry, so they hide
+  and are hidden correctly and need no depth bias.
 
 Picking is done on the CPU: handles are projected to the screen and the
 nearest one within a few pixels wins. This is exact, needs no extra render
