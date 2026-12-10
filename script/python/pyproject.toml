@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "appletfw"
+version = "0.1.0"
+description = "Drive applet-framework applets (WebAssembly geometry viewers) from Python with numpy arrays"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = [
+    "numpy>=1.21",
+    # The local bridge server.  Not needed (and not installed) inside Pyodide,
+    # where the package files are used directly.
+    "websockets>=15",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://github.com/VaitkusM/applet-framework"
+Documentation = "https://github.com/VaitkusM/applet-framework/blob/main/docs/scripting.md"
+
+[tool.setuptools]
+packages = ["appletfw"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]  # run the tests against this directory without installing it

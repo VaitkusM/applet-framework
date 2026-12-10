@@ -53,6 +53,13 @@ jobs:
           cmake --preset web
           cmake --build --preset web
           ctest --preset web
+      - name: Browser smoke test
+        # Start the applet in headless Chrome; fails on any page error.
+        run: |
+          source "$EMSDK/emsdk_env.sh"
+          (cd ${{ inputs.framework }}/tools && npm install --silent)
+          node ${{ inputs.framework }}/tools/drive.mjs build/web/dist/${{ inputs.applet }} \
+            --eval "return Object.keys(af.call('help').result).length"
       - uses: actions/upload-pages-artifact@v3
         if: inputs.deploy
         with:

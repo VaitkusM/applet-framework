@@ -4,6 +4,7 @@
 #     SOURCES <file>...          # the applet's C++ sources
 #     [TITLE <text>]             # page title (default: <name>)
 #     [DATA <dir>]               # files shipped with the applet, readable at run time under /data
+#     [FILES <file>...]          # extra static files for the site, copied next to index.html
 #     [LIBS <target>...])        # extra libraries to link
 #
 # creates an executable target <name> linked to the framework.
@@ -19,7 +20,7 @@ include_guard(GLOBAL)
 set(AF_WEB_DIR "${AF_ROOT}/web" CACHE INTERNAL "applet-framework web shell files")
 
 function(af_add_applet name)
-  cmake_parse_arguments(ARG "" "TITLE;DATA" "SOURCES;LIBS" ${ARGN})
+  cmake_parse_arguments(ARG "" "TITLE;DATA" "SOURCES;FILES;LIBS" ${ARGN})
   if(NOT ARG_SOURCES)
     message(FATAL_ERROR "af_add_applet(${name}): SOURCES is required")
   endif()
@@ -70,9 +71,18 @@ function(af_add_applet name)
   set(AF_APPLET_TITLE "${ARG_TITLE}")
   configure_file("${AF_WEB_DIR}/shell.html" "${dist}/index.html" @ONLY)
   foreach(file af.js embed.js bridge.js pyodide-host.js)
-    if(EXISTS "${AF_WEB_DIR}/${file}")
-      configure_file("${AF_WEB_DIR}/${file}" "${dist}/${file}" COPYONLY)
-    endif()
+    configure_file("${AF_WEB_DIR}/${file}" "${dist}/${file}" COPYONLY)
+  endforeach()
+  # The Python client package, for the in-browser console (web/pyodide-host.js).
+  file(GLOB python_files "${AF_ROOT}/script/python/appletfw/*.py")
+  foreach(file ${python_files})
+    get_filename_component(file_name "${file}" NAME)
+    configure_file("${file}" "${dist}/py/appletfw/${file_name}" COPYONLY)
+  endforeach()
+  # The applet's own extra pages, images, ...
+  foreach(file ${ARG_FILES})
+    get_filename_component(file_name "${file}" NAME)
+    configure_file("${file}" "${dist}/${file_name}" COPYONLY)
   endforeach()
 endfunction()
 

@@ -18,17 +18,9 @@
 // non-zero if the page reports an error.  Needs `npm install` in tools/ once
 // and a local Chrome (set CHROME to its path if it is not found).
 
-import { createServer } from 'node:http';
 import { readFile, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import { extname, join, normalize, resolve } from 'node:path';
-import puppeteer from 'puppeteer-core';
-
-const MIME = {
-  '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
-  '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png',
-  '.css': 'text/css', '.data': 'application/octet-stream',
-};
+import { resolve } from 'node:path';
+import { launch, serve } from './browser.mjs';
 
 function parseArgs(argv) {
   const args = { dir: null, query: '', size: '1280x800', scale: '1', wait: '0' };
@@ -43,44 +35,10 @@ function parseArgs(argv) {
   return args;
 }
 
-// Serve `root` on a free local port.
-function serve(root) {
-  const server = createServer(async (request, response) => {
-    const path = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname));
-    const file = join(root, path.endsWith('/') ? path + 'index.html' : path);
-    try {
-      if (!resolve(file).startsWith(resolve(root))) throw new Error('outside root');
-      const body = await readFile(file);
-      response.writeHead(200, { 'Content-Type': MIME[extname(file)] ?? 'application/octet-stream' });
-      response.end(body);
-    } catch {
-      response.writeHead(404).end('not found');
-    }
-  });
-  return new Promise((done) => server.listen(0, '127.0.0.1', () => done(server)));
-}
-
-function findChrome() {
-  const candidates = [
-    process.env.CHROME,
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-    'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  ];
-  const found = candidates.find((path) => path && existsSync(path));
-  if (!found) throw new Error('Chrome not found; set the CHROME environment variable');
-  return found;
-}
-
 const args = parseArgs(process.argv.slice(2));
 const [width, height] = args.size.split('x').map(Number);
 const server = await serve(resolve(args.dir));
-const browser = await puppeteer.launch({
-  executablePath: findChrome(),
-  headless: true,
-  // Software GL where there is no GPU (CI); harmless elsewhere.
-  args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'],
-});
+const browser = await launch();
 let failed = false;
 try {
   const page = await browser.newPage();

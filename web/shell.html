@@ -16,6 +16,9 @@
     html, body { margin: 0; height: 100%; overflow: hidden; background: #333; }
     /* The GLFW layer sizes the canvas to the window; only its behaviour is set here. */
     #canvas { display: block; outline: none; touch-action: none; }
+    /* Embedded (?embed): a finger scrolls the host page until the applet has
+       been tapped, just as the wheel does (see yieldScrollingUntilClicked in af.js). */
+    .af-embed:not(.af-active) #canvas { touch-action: auto; }
     #af-message {
       position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
       padding: 2em; text-align: center; white-space: pre-wrap;

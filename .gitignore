@@ -16,3 +16,4 @@ Manifest.toml
 node_modules/
 # The original task description stays local
 /tasks.md
+script/python/build/

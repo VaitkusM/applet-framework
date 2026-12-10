@@ -13,7 +13,7 @@ Read this first; it is the shortest path to a correct change.
 | `cmake/` | `AfApplet.cmake` (`af_add_applet`, every Emscripten flag), `AfDeps.cmake` (pinned dependencies), `AfFlags.cmake`. |
 | `examples/hello/` | Smallest applet; the template for new ones and the CI smoke test. |
 | `script/` | Python and Julia client packages. |
-| `tools/` | `setup-emsdk.sh`, `env.sh`, `drive.mjs` (headless-browser test driver). |
+| `tools/` | `setup-emsdk.sh`, `env.sh`, `drive.mjs` (headless-browser test driver), `test-web.mjs` (bridge, Python console and embedding tests), `browser.mjs` (their shared helpers). |
 
 ## Build and test (always do both targets)
 

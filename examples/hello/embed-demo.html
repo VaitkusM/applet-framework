@@ -1,0 +1,58 @@
+<!doctype html>
+<!--
+  Embedding demo: this page hosts the applet next to it (index.html) twice,
+  through embed.js, and calls a command in one of them.  It is copied into the
+  applet's site by `FILES` in CMakeLists.txt; docs/embedding.md explains every
+  piece.  On a real host page the two URLs below would be absolute, e.g.
+  https://vaitkusm.github.io/applet-framework/embed.js and .../?embed.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Embedding applets</title>
+  <style>
+    body { max-width: 46em; margin: 2em auto; padding: 0 1em; font: 16px/1.5 system-ui, sans-serif; }
+    .af-applet { width: 100%; aspect-ratio: 16 / 10; margin: 1em 0; }
+  </style>
+  <script type="module" src="./embed.js"></script>
+</head>
+<body>
+  <h1>Embedding applets</h1>
+  <p>
+    Both pictures below are live applets. The wheel scrolls this page even
+    while the pointer is over one of them; click into an applet and the wheel
+    zooms it instead, until you click elsewhere or press Escape.
+  </p>
+
+  <h2>Loaded when it scrolls into view</h2>
+  <div class="af-applet" id="first" data-src="./?embed" data-autoload></div>
+  <p>
+    The host page can run the applet's commands:
+    <button id="isophotes">Show isophotes</button>
+    <button id="curvature">Show mean curvature</button>
+    <output id="answer"></output>
+  </p>
+
+  <h2>Loaded on click</h2>
+  <p>
+    Until it is clicked this one is only an image, which keeps pages with many
+    demos light.
+  </p>
+  <div class="af-applet" id="second" data-src="./?embed" data-poster="embed-poster.png"></div>
+
+  <script type="module">
+    const first = document.getElementById('first');
+    const answer = document.getElementById('answer');
+    // `afApplet` is put on the element by embed.js; call() resolves once the
+    // applet has started and answered.
+    const setStyle = async (style) => {
+      await first.afApplet.call('style.set', style);
+      const { result } = await first.afApplet.call('style.get');
+      answer.textContent = `shading is now "${result.shading}"`;
+    };
+    document.getElementById('isophotes').onclick = () => setStyle({ shading: 'isophotes' });
+    document.getElementById('curvature').onclick = () => setStyle({ shading: 'field', field: 'mean' });
+  </script>
+</body>
+</html>

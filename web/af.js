@@ -29,53 +29,70 @@ export class Applet {
     this.module = module;
   }
 
-  // Run a command.  `arrays` maps names to typed arrays; an array may carry a
-  // `shape` property (e.g. [n, 3]), otherwise it is one-dimensional.
-  // Returns { result, arrays }; throws an Error if the command fails.
-  call(name, args = {}, arrays = {}) {
+  // Run a command in wire form: `header` is the request object
+  // { cmd, args, arrays: [{ name, dtype, shape }] } and `payload` (Uint8Array)
+  // holds the bytes of those arrays, little-endian, each padded to 8.
+  // Returns { header, payload } with header { ok, result, arrays } or
+  // { ok: false, error }; never throws for a failing command.  This is what
+  // call() is built on, and what bridge.js uses to forward requests from
+  // Python or Julia without unpacking them.
+  callWire(header, payload = new Uint8Array(0)) {
     const m = this.module;
-
-    // Request: JSON header + concatenated array bytes, each padded to 8.
-    const descriptors = [];
-    let size = 0;
-    for (const [key, array] of Object.entries(arrays)) {
-      descriptors.push({ name: key, dtype: dtypeOf(array), shape: array.shape ?? [array.length] });
-      size += pad8(array.byteLength);
-    }
-    const header = m.stringToNewUTF8(JSON.stringify({ cmd: name, args, arrays: descriptors }));
-    const payload = m._malloc(Math.max(size, 1));
-    let offset = 0;
-    for (const array of Object.values(arrays)) {
-      m.HEAPU8.set(new Uint8Array(array.buffer, array.byteOffset, array.byteLength), payload + offset);
-      offset += pad8(array.byteLength);
-    }
-
-    const block = m._af_call(header, payload, size);
-    m._free(header);
-    m._free(payload);
+    const headerPtr = m.stringToNewUTF8(JSON.stringify(header));
+    const payloadPtr = m._malloc(Math.max(payload.length, 1));
+    m.HEAPU8.set(payload, payloadPtr);
+    const block = m._af_call(headerPtr, payloadPtr, payload.length);
+    m._free(headerPtr);
+    m._free(payloadPtr);
 
     // Reply block: [u32 header size][u32 payload size][header][pad to 8][payload].
     // The heap may have grown during the call: read HEAPU8 afresh.
     const heap = m.HEAPU8;
     const sizes = new DataView(heap.buffer, block, 8);
     const headerSize = sizes.getUint32(0, true);
-    const reply = JSON.parse(new TextDecoder().decode(heap.subarray(block + 8, block + 8 + headerSize)));
-    const result = { result: reply.result ?? null, arrays: {} };
-    if (reply.ok) {
-      let at = block + pad8(8 + headerSize);
-      for (const d of reply.arrays) {
-        const Type = DTYPES[d.dtype];
-        const count = d.shape.reduce((a, b) => a * b, 1);
-        const bytes = count * Type.BYTES_PER_ELEMENT;
-        // Copy out of the wasm heap: the block is freed below.
-        const array = new Type(heap.buffer.slice(at, at + bytes));
-        array.shape = d.shape;
-        result.arrays[d.name] = array;
-        at += pad8(bytes);
-      }
-    }
+    const payloadSize = sizes.getUint32(4, true);
+    const payloadAt = block + pad8(8 + headerSize);
+    const reply = {
+      header: JSON.parse(new TextDecoder().decode(heap.subarray(block + 8, block + 8 + headerSize))),
+      // Copy out of the wasm heap: the block is freed below.
+      payload: heap.slice(payloadAt, payloadAt + payloadSize),
+    };
     m._free(block);
-    if (!reply.ok) throw new Error(`${name}: ${reply.error}`);
+    return reply;
+  }
+
+  // Run a command.  `arrays` maps names to typed arrays; an array may carry a
+  // `shape` property (e.g. [n, 3]), otherwise it is one-dimensional.
+  // Returns { result, arrays }; throws an Error if the command fails.
+  call(name, args = {}, arrays = {}) {
+    // Request: the arrays' bytes one after the other, each padded to 8.
+    const descriptors = [];
+    let size = 0;
+    for (const [key, array] of Object.entries(arrays)) {
+      descriptors.push({ name: key, dtype: dtypeOf(array), shape: array.shape ?? [array.length] });
+      size += pad8(array.byteLength);
+    }
+    const payload = new Uint8Array(size);
+    let offset = 0;
+    for (const array of Object.values(arrays)) {
+      payload.set(new Uint8Array(array.buffer, array.byteOffset, array.byteLength), offset);
+      offset += pad8(array.byteLength);
+    }
+
+    const reply = this.callWire({ cmd: name, args, arrays: descriptors }, payload);
+    if (!reply.header.ok) throw new Error(`${name}: ${reply.header.error}`);
+
+    const result = { result: reply.header.result ?? null, arrays: {} };
+    let at = 0;
+    for (const d of reply.header.arrays) {
+      const Type = DTYPES[d.dtype];
+      const bytes = d.shape.reduce((a, b) => a * b, 1) * Type.BYTES_PER_ELEMENT;
+      // slice(): each array gets a buffer of its own, correctly aligned.
+      const array = new Type(reply.payload.buffer.slice(at, at + bytes));
+      array.shape = d.shape;
+      result.arrays[d.name] = array;
+      at += pad8(bytes);
+    }
     return result;
   }
 
@@ -86,8 +103,11 @@ export class Applet {
 }
 
 // Let a page that embeds this one in an <iframe> run commands:
-//   frame.contentWindow.postMessage({ af: 'call', id, name, args, arrays }, '*')
-// is answered with { af: 'reply', id, ok, result, arrays } or { ..., ok: false, error }.
+//   frame.contentWindow.postMessage({ af: 'call', id, name, args, arrays, shapes }, '*')
+// is answered with { af: 'reply', id, ok, result, arrays, shapes } or
+// { ..., ok: false, error }.  postMessage copies typed arrays but drops their
+// `shape` property, so shapes travel separately: `shapes` maps array names to
+// shapes (optional in a request).  embed.js wraps all of this in a promise.
 // Commands only affect the applet itself, so any origin may send them.
 function listenForMessages(applet) {
   addEventListener('message', (event) => {
@@ -95,7 +115,10 @@ function listenForMessages(applet) {
     if (!message || message.af !== 'call' || !event.source) return;
     let reply;
     try {
-      reply = { ok: true, ...applet.call(message.name, message.args ?? {}, message.arrays ?? {}) };
+      const arrays = message.arrays ?? {};
+      for (const [name, shape] of Object.entries(message.shapes ?? {})) arrays[name].shape = shape;
+      reply = { ok: true, ...applet.call(message.name, message.args ?? {}, arrays) };
+      reply.shapes = Object.fromEntries(Object.entries(reply.arrays).map(([name, array]) => [name, array.shape]));
     } catch (error) {
       reply = { ok: false, error: error.message };
     }
@@ -104,13 +127,46 @@ function listenForMessages(applet) {
   if (parent !== window) parent.postMessage({ af: 'ready' }, '*');
 }
 
+// Embedded in another page (`?embed`), the applet must not hijack scrolling:
+// a reader who scrolls the host page with the wheel or a finger would
+// otherwise get stuck zooming or turning every applet on the way.  So wheel
+// and touch events are hidden from the applet (which lets the browser scroll
+// the host page) until the user has clicked or tapped into it, and again once
+// the frame loses focus or Escape is pressed.  The state is also the class
+// `af-active` on <html>, which shell.html uses for `touch-action`.
+//
+// Must be called before the applet starts: listeners on `window` run in the
+// order they were added, and these have to come before the applet's.
+function yieldScrollingUntilClicked() {
+  let active = false;
+  const setActive = (value) => {
+    active = value;
+    document.documentElement.classList.toggle('af-active', value);
+  };
+  const hide = (event) => { if (!active) event.stopImmediatePropagation(); };
+  document.documentElement.classList.add('af-embed');
+  for (const type of ['wheel', 'touchstart', 'touchmove', 'touchend', 'touchcancel'])
+    addEventListener(type, hide, { capture: true });
+  // A mouse button going down is enough; a finger going down may be the start
+  // of a scroll, so for touch it takes a complete tap (which ends in a click).
+  addEventListener('pointerdown', (event) => { if (event.pointerType !== 'touch') setActive(true); }, { capture: true });
+  addEventListener('click', () => setActive(true), { capture: true });
+  addEventListener('keydown', (event) => { if (event.key === 'Escape') setActive(false); }, { capture: true });
+  addEventListener('blur', () => setActive(false));
+}
+
 // Load and start the applet called `name` (the files `name`.js / .wasm next to
-// this script) on the page's <canvas id="canvas">.
+// this script) on the page's <canvas id="canvas">.  Parameters of the page URL
+// switch on optional features (see docs/embedding.md and docs/scripting.md):
+//   ?embed          the page is shown inside another one
+//   ?bridge=<url>   connect to a local Python / Julia process
+//   ?python[=<url>] show a Python console (and run the script at <url>)
 export async function startApplet(name) {
   const canvas = document.getElementById('canvas');
   const message = document.getElementById('af-message');
   const options = new URLSearchParams(location.search);
   try {
+    if (options.has('embed')) yieldScrollingUntilClicked();
     // Right-drag pans the camera and ctrl-click (macOS) edits: no context menu.
     canvas.addEventListener('contextmenu', (event) => event.preventDefault());
     const { default: createApplet } = await import(`./${name}.js`);
@@ -122,7 +178,7 @@ export async function startApplet(name) {
 
     // Optional features, loaded only when asked for.
     if (options.has('bridge')) (await import('./bridge.js')).connectBridge(applet, options.get('bridge'));
-    if (options.has('python')) (await import('./pyodide-host.js')).startPython(applet);
+    if (options.has('python')) (await import('./pyodide-host.js')).startPython(applet, options.get('python'));
     return applet;
   } catch (error) {
     if (message) message.textContent = `This applet could not start.\n${error.message ?? error}`;

@@ -16,5 +16,11 @@
 Versions are pinned in `cmake/AfDeps.cmake`. The viewer design, the discrete
 curvature formulas and the colour map follow geo-framework by Peter Salvi.
 
-Optional scripting components (loaded only when used) are listed in
-[scripting.md](scripting.md).
+## Scripting (optional, used only when asked for)
+
+| Component | Version | Used for | Licence |
+|---|---|---|---|
+| [Pyodide](https://pyodide.org) | 314.0.8 | Python in the browser; loaded from the jsDelivr CDN at run time, not bundled | MPL-2.0 |
+| [websockets](https://github.com/python-websockets/websockets) | ≥ 15 | bridge server of the Python package | BSD-3-Clause |
+| [numpy](https://numpy.org) | ≥ 1.21 | arrays in the Python package | BSD-3-Clause |
+| [HTTP.jl](https://github.com/JuliaWeb/HTTP.jl), [JSON.jl](https://github.com/JuliaIO/JSON.jl) | 2, 1 | bridge server of the Julia package | MIT |

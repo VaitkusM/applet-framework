@@ -1,0 +1,397 @@
+# Scripting
+
+Everything an applet can be told from the outside is a **command**: a name,
+JSON arguments and optional numeric arrays in; a JSON result and optional
+arrays out. One registry of commands serves every language:
+
+| From | How | Transport |
+|---|---|---|
+| JavaScript on the applet's page | `af.call(name, args, arrays)` ([web/af.js](../web/af.js)) | direct call into WebAssembly |
+| JavaScript on a page that embeds the applet | `element.afApplet.call(...)` ([web/embed.js](../web/embed.js)) | `postMessage` |
+| Python in the browser | `?python` console, `app.call(...)` | Pyodide, direct call |
+| Python on your computer | `appletfw.serve(...)` ([script/python](../script/python)) | WebSocket on loopback |
+| Julia on your computer | `AppletBridge.serve(...)` ([script/julia/AppletBridge](../script/julia/AppletBridge)) | WebSocket on loopback |
+
+A command registered in C++ is available in all of them at once.
+
+- [Quick starts](#quick-starts): [JavaScript](#javascript) · [Python in the browser](#python-in-the-browser) · [Python on your computer](#python-on-your-computer) · [Julia](#julia)
+- [Built-in commands](#built-in-commands)
+- [Adding commands to an applet](#adding-commands-to-an-applet)
+- [The wire format](#the-wire-format)
+- [Security](#security)
+- [Limitations](#limitations)
+- [Testing](#testing)
+
+## Conventions
+
+- **Points** are `N x 3` arrays of floats, one point per row.
+- **Triangles** are `M x 3` arrays of vertex indices, **0-based**,
+  counter-clockwise seen from outside. (The Julia package converts from and to
+  Julia's 1-based indices in its convenience functions.)
+- **Colours** are `[r, g, b]` with components in [0, 1].
+- Arrays may have any numeric element type; the applet converts (points to
+  `float64`, indices to `uint32`). Results come back as `float64` / `uint32` /
+  `uint8`.
+- A failing command changes nothing and reports an error message; each client
+  turns it into its language's exception.
+
+## Quick starts
+
+The examples build the same thing in every language: a bumpy square mesh
+coloured by its height, read back, and saved as a picture. All of them are
+exercised by the test suite ([Testing](#testing)).
+
+### JavaScript
+
+On the applet's own page the running applet is `window.af`; try it in the
+browser's developer console:
+
+```js
+af.call('help').result                           // { 'mesh.set': 'Add or replace ...', ... }
+af.call('style.set', { shading: 'isophotes' });
+
+// Arrays are typed arrays; a `shape` property makes them N x 3.
+const points = Object.assign(new Float64Array([0, 0, 0,  1, 0, 0,  0, 1, 0]), { shape: [3, 3] });
+const triangles = Object.assign(new Uint32Array([0, 1, 2]), { shape: [1, 3] });
+af.call('mesh.set', { name: 'tri' }, { points, triangles });
+af.call('mesh.setField', { name: 'tri', field: 'height' }, { values: new Float64Array([0, 1, 2]) });
+af.call('style.set', { shading: 'field', field: 'height' });
+
+const { arrays } = af.call('mesh.get', { name: 'tri' });   // arrays.points: Float64Array, shape [3, 3]
+const png = af.screenshot();                                // a Blob
+```
+
+`call` is synchronous, returns `{ result, arrays }` and throws an `Error` if
+the command fails. From a page that *embeds* the applet the same call is
+asynchronous; see [embedding.md](embedding.md#calling-commands-from-the-host-page).
+
+### Python in the browser
+
+Add `?python` to the applet's address, e.g.
+`https://vaitkusm.github.io/applet-simple3d/?python`. A console appears under
+the applet; nothing needs to be installed. It runs
+[Pyodide](https://pyodide.org) 314.0.8 (CPython 3.14, numpy 2.4), downloaded
+on first use (about 9 MB, a few seconds), and starts with `appletfw` imported
+and `app` connected to the applet on the page:
+
+```python
+import numpy as np
+
+n = 40
+x, y = np.meshgrid(np.linspace(-1, 1, n), np.linspace(-1, 1, n), indexing="ij")
+z = 0.3 * np.sin(3 * x) * np.cos(3 * y)
+points = np.column_stack([x.ravel(), y.ravel(), z.ravel()])
+i, j = np.meshgrid(np.arange(n - 1), np.arange(n - 1), indexing="ij")
+a = (i * n + j).ravel()
+triangles = np.concatenate([np.column_stack([a, a + n, a + 1]),
+                            np.column_stack([a + 1, a + n, a + n + 1])])
+
+app.call("scene.clear")
+app.set_mesh("grid", points, triangles)
+app.set_field("grid", "height", z.ravel())
+app.style(shading="field", field="height")
+app.fit()
+
+V, F = app.get_mesh("grid")        # numpy arrays again: (1600, 3) float64, (3042, 3) uint32
+png = app.screenshot()             # bytes of a PNG file
+```
+
+*Run* or Ctrl+Enter (⌘+Enter) runs the editor's content; output, the value of
+a final expression and tracebacks appear on the right. Variables persist
+between runs. Packages that Pyodide ships (scipy, sympy, ...) are downloaded
+when the code imports them. The ▾ button collapses the console.
+
+`?python=<url>` loads a script into the editor. A script from the applet's
+own site (e.g. `?python=demo.py`, with `demo.py` published next to the applet
+through `af_add_applet(... FILES demo.py)`) also runs at once. A script from
+another site is only shown, to be read and run by hand: otherwise a link
+could run somebody's code on the applet's site unseen.
+
+### Python on your computer
+
+```sh
+pip install ./script/python        # the package "appletfw"; needs numpy and websockets
+```
+
+```python
+import appletfw, numpy as np
+
+app = appletfw.serve("https://vaitkusm.github.io/applet-simple3d/")   # or a build/web/dist/<name> directory
+# ... the same code as above works unchanged ...
+app.set_mesh("grid", points, triangles)
+open("grid.png", "wb").write(app.screenshot())
+app.close()
+```
+
+`serve` downloads the applet once (into `~/.cache/appletfw`), serves that
+copy at `http://127.0.0.1:<port>/`, opens it in your default browser and
+returns when the page has connected back. Calls are synchronous; they may come
+from any thread, a REPL or a notebook. The corner of the page shows the state
+of the connection. The full interface:
+
+| | |
+|---|---|
+| `appletfw.serve(source, *, open_browser=True, timeout=30.0, refresh=False)` | Start. `source`: directory or URL. `open_browser`: `True`, `False` (print the address) or a function called with the address. `refresh=True` downloads a published applet again. |
+| `appletfw.connect()` | The applet of the current page, inside Pyodide. |
+| `app.call(name, args=None, *, return_arrays=False, **arrays)` | Run a command; returns its result, or `(result, arrays)` with `return_arrays=True`. Keyword arguments are the arrays to send. |
+| `app.set_mesh(name, points, triangles)`, `app.get_mesh(name)` | A triangle mesh; `get_mesh` returns `(points, triangles)`. |
+| `app.set_field(name, field, values)`, `app.get_field(name, field)` | A scalar per vertex. |
+| `app.set_lines(name, points=None, *, segments=None, closed=False, color=None, width=None)` | A polyline, or separate segments. |
+| `app.set_points(name, points, *, color=None, size=None)` | A point set. |
+| `app.style(**options)` | Set display options; returns all of them. |
+| `app.fit()`, `app.screenshot()`, `app.help()` | Frame the scene; PNG bytes; print the commands. |
+| `app.close()`, `with appletfw.serve(...) as app:` | Disconnect and stop the servers. |
+| `appletfw.CommandError` | Raised when the applet rejects a command. |
+
+### Julia
+
+```julia
+using Pkg; Pkg.develop(path="script/julia/AppletBridge")
+using AppletBridge
+
+app = AppletBridge.serve("https://vaitkusm.github.io/applet-simple3d/")
+
+n = 40
+xs = range(-1, 1; length=n)
+points = [(x, y, 0.3 * sin(3x) * cos(3y)) for x in xs for y in xs]    # a vector of points, or an N×3 matrix
+index(i, j) = (i - 1) * n + j
+triangles = NTuple{3,Int}[]
+for i in 1:n-1, j in 1:n-1                                             # 1-based, as usual in Julia
+    push!(triangles, (index(i, j), index(i + 1, j), index(i, j + 1)))
+    push!(triangles, (index(i, j + 1), index(i + 1, j), index(i + 1, j + 1)))
+end
+
+call(app, "scene.clear")
+set_mesh!(app, "grid", points, triangles)
+set_field!(app, "grid", "height", last.(points))
+style!(app; shading="field", field="height")
+fit!(app)
+
+V, F = get_mesh(app, "grid")       # 1600×3 Matrix{Float64}, 3042×3 Matrix{Int} (1-based)
+write("grid.png", screenshot(app))
+close(app)
+```
+
+> **Indices.** `set_mesh!` and `get_mesh` speak Julia: triangles are 1-based.
+> The raw `call` does not convert anything, so
+> `call(app, "mesh.get", (; name="grid")).arrays["triangles"]` is 0-based.
+>
+> **Layout.** Arrays keep their shape across the bridge: an N×3 matrix here is
+> an `N x 3` array in the applet (the package reorders the elements between
+> Julia's column-major and the wire's row-major storage).
+
+| | |
+|---|---|
+| `AppletBridge.serve(source; open_browser=true, timeout=30, refresh=false)` | As in Python; `AppletBridge.serve(source) do app ... end` closes at the end. |
+| `call(app, name, args=(;); arrays...)` | Run a command; returns `(; result, arrays)`. |
+| `set_mesh!(app, name, points, triangles)`, `get_mesh(app, name)` | Points: N×3 matrix or vector of points; triangles: M×3 matrix or vector of triples, 1-based. |
+| `set_field!(app, name, field, values)`, `get_field(app, name, field)` | A scalar per vertex. |
+| `set_lines!(app, name, points; closed, color, width)`, `set_lines!(app, name; segments, ...)` | A polyline, or separate segments. |
+| `set_points!(app, name, points; color, size)` | A point set. |
+| `style!(app; options...)` | Set display options; returns all of them. |
+| `fit!(app)`, `screenshot(app)`, `AppletBridge.help(app)` | Frame the scene; PNG bytes; print the commands. |
+| `close(app)` | Disconnect and stop the server. |
+| `CommandError` | Thrown when the applet rejects a command. |
+
+## Built-in commands
+
+Every applet has these (registered in
+[app/src/app_commands.cc](../app/src/app_commands.cc)); the `help` command
+lists what a particular applet offers, including its own. `{...}` are the
+JSON arguments, `?` marks optional ones. A command without a listed result
+returns `null`.
+
+### Scene
+
+| Command | Arguments | Arrays in | Result |
+|---|---|---|---|
+| `scene.list` | | | `[{name, visible, min, max}]`: every object with its bounding box (`min` / `max` are missing for an empty object) |
+| `scene.clear` | | | Removes all objects |
+| `object.remove` | `{name}` | | |
+| `object.show` | `{name, visible?}` (default `true`) | | |
+| `object.moveHandle` | `{name, index, position}` | | Moves one handle (a mesh vertex, a control point) as if dragged; the applet's `onEdit` runs |
+
+### Content
+
+| Command | Arguments | Arrays in | Result |
+|---|---|---|---|
+| `mesh.set` | `{name}` | `points` (N x 3), `triangles` (M x 3) | Adds the mesh, replacing an object of that name |
+| `mesh.get` | `{name}` | | arrays `points` (N x 3, f8), `triangles` (M x 3, u4) |
+| `mesh.setPoints` | `{name}` | `points` (N x 3) | Moves the vertices; the triangles stay |
+| `mesh.setField` | `{name, field}` | `values` (N) | Attaches a scalar per vertex under the name `field` |
+| `mesh.getField` | `{name, field}` | | array `values` (N, f8). `"mean"` and `"gauss"` are the built-in curvatures |
+| `lines.set` | `{name, color?, width?, closed?}` | `points` (N x 3: a polyline) or `segments` (2N x 3: N separate segments) | `width` in pixels; `closed` joins the ends of a polyline |
+| `points.set` | `{name, color?, size?}` | `points` (N x 3) | `size` in pixels |
+| `file.load` | `{name}` | `data` (the file's bytes, u1) | Hands the file to the applet as if it had been dropped on it; `name` tells the format |
+
+### Appearance and camera
+
+| Command | Arguments | Result |
+|---|---|---|
+| `style.set` | any of the options below | |
+| `style.get` | | all options |
+| `camera.fit` | | Frames the whole scene |
+| `camera.set` | any of `{target, direction, up, distance, orthographic}` | `direction` is where the camera looks; `up` only counts together with `direction` |
+| `camera.get` | | `{target, direction, up, distance, orthographic}` |
+| `camera.project` | `{point}` | `{x, y, depth}`: the pixel of a world point in the main view (logical pixels, origin top-left); `depth` is in [0, 1] if the point is visible |
+
+Style options (an unknown key is an error):
+
+| Option | Values |
+|---|---|
+| `shading` | `"plain"`, `"field"`, `"slicing"`, `"isophotes"`, `"environment"` |
+| `solid`, `wireframe`, `handles` | booleans: filled triangles, edges, control points / control net |
+| `color` | `[r, g, b]`, the surface colour of plain shading |
+| `field` | name of the scalar field shown by `shading: "field"`: `"mean"`, `"gauss"` or one set with `mesh.setField` |
+| `colormap` | `"curvature"` (blue – green – red, diverging) or `"viridis"` |
+| `rangeMode` | `"robust"` (symmetric about 0, ignoring a fraction `cutoff` of extreme values), `"minmax"` or `"manual"` |
+| `cutoff` | number, for `"robust"` (default 0.05) |
+| `range` | `[min, max]`, for `"manual"` |
+| `isolines` | number of iso-lines across the range (0: none) |
+| `slicingDirection`, `slicingScale` | `[x, y, z]` and stripes per world unit, for `"slicing"` |
+
+### Introspection and testing
+
+| Command | Arguments | Result |
+|---|---|---|
+| `help` | | `{name: description}` for every command |
+| `screenshot` | | array `png` (u1): the current frame as a PNG file |
+| `stats` | | `{frames, objects}`: frames drawn so far, number of objects |
+| `key` | `{key}` | Presses a key as on the keyboard (the applet's shortcut handler runs). Dear ImGui key names: `"M"`, `"Space"`, `"F1"`, ... |
+| `edit.selection` | | `{name, index, position}` of the handle selected for dragging, or `null` |
+
+## Adding commands to an applet
+
+Register commands in the applet's `setup()`
+([af/commands.hh](../app/include/af/commands.hh)); they appear in `help` and
+work from every language without further glue:
+
+```cpp
+#include <af/af.hh>
+
+void setup() override {
+  af::commands().add("patch.setDegree", "Set the degree of side {side} to {degree}; returns {degree}.",
+      [this](const af::Json& args, const af::Arrays& arrays) {
+        setDegree(args.at("side"), args.at("degree"));   // a missing argument throws: reported as an error
+        requestRedraw();                                  // the picture changed
+        af::Reply reply;
+        reply.result["degree"] = degree(args.at("side"));
+        return reply;
+      });
+}
+```
+
+Arrays arrive in `arrays` (`arrays.points("points")`,
+`arrays.get<double>("weights")`, any numeric type is converted) and leave
+through `reply.arrays.add<T>(name, values, shape)` / `addPoints`. Throw
+`af::Error` to report a failure. Keep commands declarative — set this, get
+that; a command that evaluates code must never be added (see
+[Security](#security)).
+
+```python
+app.call("patch.setDegree", {"side": 2, "degree": 5})      # -> {"degree": 5}
+```
+
+## The wire format
+
+One format is used wherever a command crosses a boundary in binary form: into
+the WebAssembly module (`af_call`, wrapped by `Applet.callWire` in af.js) and
+over the WebSocket bridge.
+
+```
+[u32 header size][u32 payload size][header: JSON, UTF-8][padding to 8][payload]
+```
+
+Sizes are little-endian. The header describes the arrays whose bytes form the
+payload:
+
+```json
+{"id": 7, "cmd": "mesh.set", "args": {"name": "m"},
+ "arrays": [{"name": "points", "dtype": "f8", "shape": [1600, 3]},
+            {"name": "triangles", "dtype": "u4", "shape": [3042, 3]}]}
+```
+
+- `dtype` is one of `f4 f8 i1 i2 i4 i8 u1 u2 u4 u8` (kind and size in bytes).
+- The payload holds the arrays in the order of their descriptors, each
+  little-endian, row-major (C order), and padded with zeros to a multiple of
+  8 bytes, so that every array starts aligned.
+- A reply has the header `{"id": 7, "ok": true, "result": ..., "arrays": [...]}`
+  or `{"id": 7, "ok": false, "error": "message"}`.
+- `id` exists only on the bridge, where it pairs a reply with its request; the
+  applet answers requests in the order they arrive.
+
+On the bridge each frame is one binary WebSocket message. The applet is the
+WebSocket *client* ([web/bridge.js](../web/bridge.js)); the script is the
+server and tells the page its address in the page URL:
+
+```
+http://127.0.0.1:PORT/?bridge=ws://127.0.0.1:PORT2/TOKEN
+```
+
+A client for another language needs about a hundred lines: serve the applet's
+directory over HTTP, accept one WebSocket, exchange frames
+([script/python/appletfw/_wire.py](../script/python/appletfw/_wire.py) is the
+whole format in 80 lines).
+
+## Security
+
+- **Commands only.** A script can do to an applet what its commands allow:
+  change the scene and the view, read them back. No command evaluates code or
+  reaches outside the applet, and none must be added.
+- **Loopback only.** `bridge.js` connects to `ws://127.0.0.1`,
+  `ws://localhost` or `ws://[::1]` and refuses every other address, with a
+  visible message — a link cannot make an applet report to another machine.
+- **The page proves itself to the script.** The servers started by `serve`
+  listen on the loopback interface only. The WebSocket server accepts a
+  connection only if its path is the random token of this session and its
+  `Origin` header names the HTTP server of this session; other web pages open
+  in the same browser know neither. One page at a time is connected.
+- **Downloaded applets** are kept under `~/.cache/appletfw`; while
+  downloading, references that point outside the applet's directory are not
+  followed.
+- **`?python=<url>`** runs a script automatically only if it comes from the
+  applet's own site; see [above](#python-in-the-browser).
+- Commands sent by `postMessage` from an embedding page are accepted from any
+  origin: they can only affect the applet's own, public state.
+
+## Limitations
+
+- **Python in the browser runs on the main thread.** A long loop freezes the
+  applet (and the page) until it ends; there is no way to interrupt it short
+  of closing the tab. Do heavy computation in vectorised numpy calls, or use
+  Python on your computer.
+- **The bridge is local.** The script and the browser must run on the same
+  computer. To script an applet on a remote machine, forward both ports
+  (e.g. with `ssh -L`) so that they are loopback ports on the browser's side.
+- **No reconnection.** If the page is closed or reloaded, calls fail with a
+  connection error; a reloaded page reconnects, but the applet has started
+  afresh and the scene has to be sent again.
+- **One call at a time.** The applet answers in order; calls from several
+  threads are queued. A command that takes long blocks the others.
+- **A published (https) applet is not bridged directly.** Whether an
+  `https://` page may open `ws://127.0.0.1` depends on the browser (mixed
+  content rules, local-network permission prompts). `serve` avoids the
+  question: the browser gets a local copy from `http://127.0.0.1`, which may
+  always talk to a loopback WebSocket. This path is verified in Chrome; other
+  browsers are expected to behave the same but have not been tested.
+- **64-bit integers in JavaScript** are `BigInt64Array` / `BigUint64Array`;
+  Python and Julia need no special care.
+- The Pyodide console needs network access to the jsDelivr CDN.
+
+## Testing
+
+Each client has an end-to-end test that drives a built applet in headless
+Chrome (set `CHROME` if it is not in a standard place); `AF_DIST` names the
+applet, by default `build/web/dist/hello`:
+
+```sh
+# Python (once: pip install -e "script/python[test]")
+AF_DIST=build/web/dist/hello python -m pytest script/python
+
+# Julia
+AF_DIST=$PWD/build/web/dist/hello julia --project=script/julia/AppletBridge -e 'using Pkg; Pkg.test()'
+
+# Browser side: bridge refusal, the Python console (needs the network), embedding
+# (once: cd tools && npm install)
+node tools/test-web.mjs build/web/dist/hello [bridge] [python] [embed]
+```
