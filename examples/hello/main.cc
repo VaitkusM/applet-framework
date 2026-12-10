@@ -43,6 +43,11 @@ af::TriMesh makeKnot(int p, int q, int segments = 400, int sides = 24) {
 class Hello : public af::App {
   int p_ = 2, q_ = 3;
 
+  // An optional second view of the same scene, with its own camera and style.
+  bool showSecondView_ = false;
+  af::View secondView_;
+  af::Style secondStyle_;
+
   void rebuild() {
     scene.clear();
     scene.add<af::MeshObject>("knot", makeKnot(p_, q_));
@@ -53,19 +58,42 @@ class Hello : public af::App {
     style.shading = af::Shading::Field;  // colour by mean curvature
     rebuild();
     fitView();
+    secondStyle_.shading = af::Shading::Isophotes;
+    secondView_.camera.orthographic = true;
+    secondView_.camera.lookAlong({0, 0, -1}, {0, 1, 0});
+    secondView_.fit(scene.bounds());
+  }
+
+  void onKey(ImGuiKey key) override {
+    if (key == ImGuiKey_V) showSecondView_ = !showSecondView_;
   }
 
   // Called every frame: build the user interface with Dear ImGui.
   void gui() override {
-    if (!beginSidebar("Hello")) return;
-    ImGui::TextWrapped("Drag to rotate, right-drag to pan, scroll to zoom.");
-    ImGui::SeparatorText("Torus knot");
-    bool changed = ImGui::SliderInt("p", &p_, 1, 7);
-    changed |= ImGui::SliderInt("q", &q_, 1, 7);
-    if (changed) rebuild();
-    ImGui::SeparatorText("Display");
-    af::panels::display(style);
-    endSidebar();
+    if (beginSidebar("Hello")) {
+      ImGui::TextWrapped("Drag to rotate, right-drag to pan, scroll to zoom.");
+      ImGui::SeparatorText("Torus knot");
+      bool changed = ImGui::SliderInt("p", &p_, 1, 7);
+      changed |= ImGui::SliderInt("q", &q_, 1, 7);
+      if (changed) rebuild();
+      ImGui::SeparatorText("Display");
+      af::panels::display(style);
+      ImGui::Checkbox("Second view (V)", &showSecondView_);
+      endSidebar();
+    }
+
+    // Any ImGui window can host a view: here the same scene from the top, as
+    // isophotes.  The view has its own camera, navigated like the main one.
+    if (showSecondView_) {
+      ImGui::SetNextWindowSize({360, 320}, ImGuiCond_FirstUseEver);
+      ImGui::SetNextWindowPos({ImGui::GetMainViewport()->WorkSize.x - 380, 20}, ImGuiCond_FirstUseEver);
+      if (ImGui::Begin("Top view (isophotes)", &showSecondView_)) {
+        viewWidget(secondView_, {0.1, 0.1, 0.12}, [this](af::Renderer& renderer) {
+          scene.draw(renderer, secondView_, secondStyle_);
+        });
+      }
+      ImGui::End();
+    }
   }
 };
 
