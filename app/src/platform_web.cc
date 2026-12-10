@@ -101,6 +101,12 @@ EM_JS(void, af_js_fetch, (int token, const char* url, const char* name), {
             (error) => Module.afFail(token, error.message || error));
 });
 
+// Show a message over the page; af.js does the same for errors it catches.
+EM_JS(void, af_js_fatal, (const char* message), {
+  if (globalThis.afShowFatal) globalThis.afShowFatal(UTF8ToString(message));
+  else console.error(UTF8ToString(message));
+});
+
 void init(int, char**) { af_js_install(); }
 
 std::optional<std::string> option(std::string_view name) {
@@ -126,9 +132,12 @@ void openFile(std::string_view accept, std::function<void(File)> done) {
   af_js_open_file(detail::state().add({std::move(done), {}}), std::string(accept).c_str());
 }
 
-void saveFile(std::string_view name, std::string_view data) {
+bool saveFile(std::string_view name, std::string_view data) {
   af_js_save_file(std::string(name).c_str(), data.data(), int(data.size()));
+  return true;
 }
+
+void fatal(std::string_view message) { af_js_fatal(std::string(message).c_str()); }
 
 void fetch(std::string_view location, std::function<void(File)> done,
            std::function<void(std::string)> failed) {

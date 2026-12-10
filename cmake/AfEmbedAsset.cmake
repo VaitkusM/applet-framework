@@ -1,5 +1,5 @@
-# Script mode helper of af_embed_asset(): write INPUT as a C byte array
-# named SYMBOL into OUTPUT.
+# Script mode helper of af_embed_asset(): write INPUT as a byte array with C
+# linkage named SYMBOL into the C++ source OUTPUT.
 file(READ "${INPUT}" hex HEX)
 string(LENGTH "${hex}" hex_length)
 math(EXPR size "${hex_length} / 2")
@@ -7,5 +7,7 @@ math(EXPR size "${hex_length} / 2")
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${hex}")
 file(WRITE "${OUTPUT}"
   "/* Generated from ${INPUT} by cmake/AfEmbedAsset.cmake; do not edit. */\n"
-  "const unsigned char ${SYMBOL}[] = {${bytes}};\n"
-  "const unsigned int ${SYMBOL}_size = ${size};\n")
+  "extern \"C\" {\n"
+  "extern const unsigned char ${SYMBOL}[] = {${bytes}};\n"
+  "extern const unsigned int ${SYMBOL}_size = ${size};\n"
+  "}\n")

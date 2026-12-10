@@ -32,6 +32,14 @@ double distanceToSegment(const Vec2& p, const Vec2& a, const Vec2& b) {
 
 }  // namespace
 
+std::optional<Vec3> HandleEditor::selectedPosition(const Style& style) const {
+  const auto object = object_.lock();
+  if (!object) return std::nullopt;
+  const auto handles = object->handles(style);
+  if (handle_ >= handles.size()) return std::nullopt;
+  return handles[handle_];
+}
+
 void HandleEditor::clear() {
   object_.reset();
   drag_ = Drag::None;

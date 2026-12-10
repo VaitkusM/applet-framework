@@ -31,7 +31,7 @@ public:
 private:
   friend class Renderer;
   VertexArray vao_;
-  Buffer positions_, normals_, scalars_, triangles_, edges_;
+  Buffer positions_, normals_, scalars_, indices_;  // indices: [triangles | edges]
   GLsizei triangleIndices_ = 0, edgeIndices_ = 0;
   bool hasScalars_ = false;
 };
@@ -76,15 +76,15 @@ public:
   void setView(const View& view, float framebufferScale, int framebufferHeight);
   // Clear colour and depth inside the current view.
   void clear(const Vec3& color);
-  // Clear only depth inside the current view (to draw over what is there).
-  void clearDepth();
 
   // Draw a mesh as described by `style`.  `fieldRange` maps the scalar field
   // to colours (Shading::Field); `model` places the mesh in the world.
   void drawMesh(const MeshBuffers& mesh, const Style& style, Range fieldRange = {},
                 const Mat4& model = Mat4::Identity());
-  // `depthBias` > 0 pulls the primitives towards the viewer (in units of the
-  // depth range) so that lines and points lying on a surface stay visible.
+  // `depthBias` > 0 draws the primitives as if they were that fraction of
+  // their distance closer to the viewer (0.001 = 0.1 %), so that lines and
+  // points lying on a surface stay visible without showing through surfaces
+  // that are clearly in front of them.
   void drawLines(const LineBuffers& lines, const Vec3& color, float widthPixels,
                  float depthBias = 0.0f);
   void drawPoints(const PointBuffers& points, const Vec3& color, float sizePixels,
@@ -100,6 +100,9 @@ private:
   Mat4f view_ = Mat4f::Identity(), projection_ = Mat4f::Identity();
   Vec2f viewportPixels_{1.0f, 1.0f};  // size of the view in framebuffer pixels
   float scale_ = 1.0f;                 // framebuffer pixels per logical pixel
+  float orthographicDistance_ = 0.0f;  // eye-to-target distance of an orthographic view, else 0
+
+  float clipBias(float depthBias) const;
 };
 
 }  // namespace af

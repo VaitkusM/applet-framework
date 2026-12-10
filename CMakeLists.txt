@@ -22,6 +22,7 @@ endif()
 option(AF_BUILD_TESTS    "Build the framework's unit tests"    ${PROJECT_IS_TOP_LEVEL})
 option(AF_BUILD_EXAMPLES "Build the framework's example applet" ${PROJECT_IS_TOP_LEVEL})
 option(AF_BUILD_GUI      "Build the GUI library `af` (off: numerical kernel only)" ON)
+option(AF_FETCH_DOCTEST  "Provide doctest::doctest even if the framework's tests are off" OFF)
 
 include(AfFlags)
 include(AfDeps)

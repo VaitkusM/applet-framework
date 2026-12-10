@@ -32,7 +32,8 @@ browser (Emscripten: WebAssembly + WebGL2, with GLFW provided by Emscripten's
   no file system and everything in it is asynchronous.
 
 Differences are confined to `app/src/platform_web.cc` / `platform_native.cc`,
-a few lines of `app/src/app.cc`, and `app/include/af/gl.hh`.
+a few lines of `app/src/app.cc`, `app/include/af/gl.hh`, the shader preamble
+in `app/src/gpu.cc` and the exported entry point in `app/src/commands.cc`.
 
 ## A frame
 

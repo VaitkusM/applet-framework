@@ -155,6 +155,32 @@ function yieldScrollingUntilClicked() {
   addEventListener('blur', () => setActive(false));
 }
 
+// Show an error that the applet cannot recover from, over the page.  Also
+// called from C++ (af::platform::fatal).
+function showFatal(text) {
+  let box = document.getElementById('af-fatal');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'af-fatal';
+    box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;padding:12px 16px;white-space:pre-wrap;' +
+        'font:14px system-ui,sans-serif;color:#fff;background:#8b1a1a;z-index:10';
+    document.body.append(box);
+  }
+  box.textContent = text;
+}
+
+// A WebAssembly trap or an uncaught C++ exception ends the applet's frame
+// loop for good: say so instead of leaving a frozen picture.
+function reportCrashes() {
+  const isCrash = (error) => error instanceof WebAssembly.RuntimeError ||
+      (WebAssembly.Exception && error instanceof WebAssembly.Exception);
+  const report = (error) => {
+    if (isCrash(error)) showFatal(`The applet has stopped because of an internal error. Reload the page to restart it.\n${error.message ?? ''}`);
+  };
+  addEventListener('error', (event) => report(event.error));
+  addEventListener('unhandledrejection', (event) => report(event.reason));
+}
+
 // Load and start the applet called `name` (the files `name`.js / .wasm next to
 // this script) on the page's <canvas id="canvas">.  Parameters of the page URL
 // switch on optional features (see docs/embedding.md and docs/scripting.md):
@@ -169,6 +195,8 @@ export async function startApplet(name) {
     if (options.has('embed')) yieldScrollingUntilClicked();
     // Right-drag pans the camera and ctrl-click (macOS) edits: no context menu.
     canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+    globalThis.afShowFatal = showFatal;
+    reportCrashes();
     const { default: createApplet } = await import(`./${name}.js`);
     const module = await createApplet({ canvas });
     const applet = new Applet(module);

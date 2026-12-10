@@ -121,7 +121,8 @@ export async function startPython(applet, scriptUrl = '') {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`cannot load ${url} (HTTP ${response.status})`);
       ui.editor.value = await response.text();
-      autorun = url.origin === location.origin;
+      // Same site, also after redirects: only then is the script trusted to run by itself.
+      autorun = url.origin === location.origin && new URL(response.url).origin === location.origin;
       if (!autorun) print(`Loaded ${url}.\nIt comes from another site: read it, then press Run.\n`);
     }
 

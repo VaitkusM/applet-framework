@@ -59,7 +59,7 @@ endif()
 
 # Unit tests of the parts that need no window: script commands and view maths.
 if(AF_BUILD_TESTS)
-  add_executable(af_tests tests/main.cc tests/test_commands.cc tests/test_view.cc)
+  add_executable(af_tests tests/main.cc tests/test_commands.cc tests/test_scene.cc tests/test_view.cc)
   target_link_libraries(af_tests PRIVATE af doctest::doctest)
   af_enable_warnings(af_tests)
   if(EMSCRIPTEN)

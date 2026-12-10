@@ -7,6 +7,11 @@
 
 namespace af {
 
+std::uint64_t Object::nextRevision() {
+  static std::uint64_t counter = 0;  // the framework is single-threaded
+  return ++counter;
+}
+
 // --- MeshObject -----------------------------------------------------------------
 
 MeshObject::MeshObject(std::string name, TriMesh mesh) : Object(std::move(name)) {
@@ -132,8 +137,8 @@ void SurfaceObject::draw(const DrawContext& context) {
     points_.set(surface_.points);
     netDirty_ = false;
   }
-  context.renderer.drawLines(net_, look::kNetColor, look::kNetWidth);
-  context.renderer.drawPoints(points_, look::kControlPointColor, look::kControlPointSize);
+  context.renderer.drawLines(net_, look::kNetColor, look::kNetWidth, look::kLineDepthBias);
+  context.renderer.drawPoints(points_, look::kControlPointColor, look::kControlPointSize, look::kPointDepthBias);
 }
 
 // --- LinesObject ----------------------------------------------------------------
@@ -215,8 +220,8 @@ void CurveObject::draw(const DrawContext& context) {
     points_.set(curve_.points);
     polygonDirty_ = false;
   }
-  context.renderer.drawLines(polygon_, look::kNetColor, look::kNetWidth);
-  context.renderer.drawPoints(points_, look::kControlPointColor, look::kControlPointSize);
+  context.renderer.drawLines(polygon_, look::kNetColor, look::kNetWidth, look::kLineDepthBias);
+  context.renderer.drawPoints(points_, look::kControlPointColor, look::kControlPointSize, look::kPointDepthBias);
 }
 
 // --- PointsObject ---------------------------------------------------------------
@@ -266,14 +271,12 @@ Box3 Scene::bounds() const {
 Range Scene::fieldRange(const Style& style) const {
   if (style.rangeMode == RangeMode::Manual) return style.range;
 
-  // Fingerprint of everything the range depends on besides the style.
-  std::uint64_t stamp = 1469598103934665603ull;  // FNV-1a over (object, revision) pairs
-  const auto mix = [&](std::uint64_t v) { stamp = (stamp ^ v) * 1099511628211ull; };
-  for (const auto& object : objects) {
-    if (!object->visible) continue;
-    mix(std::uint64_t(reinterpret_cast<std::uintptr_t>(object.get())));
-    mix(object->revision());
-  }
+  // Fingerprint of everything the range depends on besides the style: the
+  // revisions of the visible objects (FNV-1a).  Revisions are unique across
+  // objects, so a replaced object can never be mistaken for the old one.
+  std::uint64_t stamp = 1469598103934665603ull;
+  for (const auto& object : objects)
+    if (object->visible) stamp = (stamp ^ object->revision()) * 1099511628211ull;
   RangeCache& c = rangeCache_;
   if (c.stamp == stamp && c.field == style.field && c.mode == style.rangeMode && c.cutoff == style.cutoff)
     return c.range;

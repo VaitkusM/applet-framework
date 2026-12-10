@@ -71,11 +71,17 @@ public:
   // Called for each key pressed while no text field has the focus.  Modifier
   // state is available from ImGui::GetIO().
   virtual void onKey(ImGuiKey /*key*/) {}
-  // Called with files dropped onto the applet or named at start-up
-  // (`?file=URL` in the browser, command-line arguments on the desktop).
+  // Called with files dropped onto the applet, named at start-up (`?file=URL`
+  // in the browser, command-line arguments on the desktop) or sent by the
+  // script command "file.load".  It may throw if the file cannot be used: the
+  // message is shown to the user, or returned to the script.
   virtual void onFile(File /*file*/) {}
-  // Called after the user has dragged a handle of `object`.
+  // Called after the user has dragged a handle of `object` (once per mouse
+  // move), before the frame is drawn.
   virtual void onEdit(Object& /*object*/, std::size_t /*handle*/) {}
+  // The style the scene is drawn with in the main view: `style`, unless an
+  // applet temporarily shows something else (and wants `style` left alone).
+  virtual const Style& sceneStyle() const { return style; }
 
   // --- Services --------------------------------------------------------------------
   // Open the window and run until it is closed (the browser never returns).
@@ -84,8 +90,10 @@ public:
   Renderer& renderer() { return *renderer_; }
   // Draw another frame soon.
   void requestRedraw();
-  // Frame the whole scene in the main view.
-  void fitView() { view.fit(scene.bounds()); }
+  // Frame the whole scene in the main view.  The fit is made when the next
+  // frame is laid out, so it is right even before the size of the view is
+  // known (in setup()) or while the sidebar is appearing.
+  void fitView();
   // Show a message for a few seconds at the bottom of the main view, and log it.
   void status(std::string message);
 
@@ -98,13 +106,21 @@ public:
   // An additional view embedded in the current ImGui window, filling the
   // remaining space.  `view` must outlive the frame; `draw` is called later
   // in the frame with the renderer directed at the view, already cleared to
-  // `background`.  Mouse navigation of `view` is handled here.
+  // `background`.  Mouse navigation of `view` is handled here.  The view is
+  // not clipped by a scrolling parent: give it a window (or child) of its own.
   // Returns true if the pointer is over the view.
   bool viewWidget(View& view, const Vec3& background, std::function<void(Renderer&)> draw);
 
-  // Render one frame immediately, regardless of pending events.
+  // Take a picture of the window: `done` receives it as an encoded PNG image
+  // at the end of the next frame.  Safe to call from any hook, for example
+  // from a menu item:  capture([](std::string png) { platform::saveFile("view.png", png); });
+  void capture(std::function<void(std::string png)> done);
+  // Render one frame immediately, regardless of pending events.  Must not be
+  // called from a hook (a frame is being built there): throws af::Error.
   void renderFrame();
-  // The current contents of the window as an encoded PNG image.
+  // Render a frame and return it as an encoded PNG image.  For use between
+  // frames (script commands); from a hook use capture().  Throws af::Error
+  // if called from a hook.
   std::string screenshot();
   // Number of frames rendered so far.
   std::uint64_t frameCount() const { return frames_; }

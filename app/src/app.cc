@@ -13,10 +13,13 @@
 #  include <emscripten.h>
 #endif
 
+#include <algorithm>
 #include <cstdio>
 #include <deque>
 #include <limits>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 namespace af {
 namespace {
@@ -63,9 +66,14 @@ struct App::Impl {
   float framebufferScale = 1.0f;
   int framebufferHeight = 1;
 
+  bool inFrame = false;  // between NewFrame and the end of drawFrame
+  int fitFrames = 0;     // fit the main view in this many coming frames
+  std::vector<std::function<void(std::string)>> captures;  // pictures requested with capture()
+
   std::function<void(File)> deliver;  // hands a file to App::onFile, reporting errors
 
   void drawFrame(App& app);
+  std::string readPixels() const;
   static void drawSubView(const ImDrawList*, const ImDrawCmd* command);
 };
 
@@ -90,6 +98,17 @@ void App::requestRedraw() {
 #if !defined(__EMSCRIPTEN__)
   if (impl_->window) glfwPostEmptyEvent();  // wake glfwWaitEvents
 #endif
+}
+
+void App::fitView() {
+  // Two frames: the sidebar's width is only known after the first.
+  impl_->fitFrames = 2;
+  requestRedraw();
+}
+
+void App::capture(std::function<void(std::string)> done) {
+  impl_->captures.push_back(std::move(done));
+  requestRedraw();
 }
 
 void App::status(std::string message) {
@@ -155,9 +174,11 @@ bool App::viewWidget(View& subView, const Vec3& background, std::function<void(R
 
   // An invisible button claims the mouse over the view, so that dragging in
   // it neither moves the window nor reaches the main view.
+  ImGui::PushID(&subView);  // several views may share a window
   ImGui::InvisibleButton("##af-view", size,
                          ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
                              ImGuiButtonFlags_MouseButtonMiddle);
+  ImGui::PopID();
   ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);  // the wheel zooms instead of scrolling the window
   const bool hovered = ImGui::IsItemHovered();
   subView.navigate(hovered);
@@ -187,6 +208,7 @@ void App::Impl::drawFrame(App& app) {
   ImGui_ImplOpenGL3_NewFrame();
   ImGui_ImplGlfw_NewFrame();
   ImGui::NewFrame();
+  inFrame = true;
 
   // The main view takes what the menu bar and the sidebar left over in the
   // previous frame (their sizes are only known once they have been built).
@@ -196,13 +218,18 @@ void App::Impl::drawFrame(App& app) {
                    std::max(viewport->WorkSize.x - left, 1.0f), std::max(viewport->WorkSize.y, 1.0f)};
   subViews.clear();
   sidebarShown = false;
+  if (fitFrames > 0) {
+    --fitFrames;
+    app.view.fit(app.scene.bounds());
+  }
 
   app.gui();
   sidebarWasShown = sidebarShown;
+  const Style& style = app.sceneStyle();
 
   // Mouse: editing first, the camera gets what editing does not use.
   const bool hovered = !io.WantCaptureMouse && app.view.rect.contains(io.MousePos.x, io.MousePos.y);
-  const HandleEditor::Result edit = app.editor.update(app.scene, app.view, app.style, hovered);
+  const HandleEditor::Result edit = app.editor.update(app.scene, app.view, style, hovered);
   if (edit.modified)
     if (const auto object = app.editor.selectedObject()) app.onEdit(*object, app.editor.selectedHandle());
   app.view.navigate(hovered && !edit.captured);
@@ -234,8 +261,7 @@ void App::Impl::drawFrame(App& app) {
 
   Renderer& renderer = app.renderer();
   renderer.setView(app.view, framebufferScale, framebufferHeight);
-  renderer.clear(app.config.background);
-  app.scene.draw(renderer, app.view, app.style);
+  app.scene.draw(renderer, app.view, style);
   app.editor.draw(renderer, app.view);
   app.draw(renderer);
 
@@ -243,31 +269,25 @@ void App::Impl::drawFrame(App& app) {
   glViewport(0, 0, width, height);
   ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
   ++app.frames_;
+  inFrame = false;
+
+  // Pictures asked for during the frame, now that it is complete.
+  if (!captures.empty()) {
+    const std::string png = readPixels();
+    for (const auto& done : std::exchange(captures, {})) done(png);
+  }
 }
 
-// Show the frame just drawn.  A browser presents the canvas by itself when
-// the frame callback returns.
-static void present([[maybe_unused]] GLFWwindow* window) {
-#if !defined(__EMSCRIPTEN__)
-  glfwSwapBuffers(window);
-#endif
-}
-
-void App::renderFrame() {
-  impl_->drawFrame(*this);
-  present(impl_->window);
-}
-
-std::string App::screenshot() {
-  // Read the frame back before it is presented: afterwards the contents of
-  // the back buffer are undefined (and cleared, in a browser).
-  impl_->drawFrame(*this);
+// The window's framebuffer as an encoded PNG image.  Must be called after a
+// frame was drawn and before it is presented: afterwards the contents of the
+// back buffer are undefined (and cleared, in a browser).
+std::string App::Impl::readPixels() const {
   int width = 0, height = 0;
-  glfwGetFramebufferSize(impl_->window, &width, &height);
+  glfwGetFramebufferSize(window, &width, &height);
+  if (width <= 0 || height <= 0) return {};  // minimised window, hidden frame
   std::vector<unsigned char> pixels(std::size_t(width) * std::size_t(height) * 4);
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
   glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-  present(impl_->window);
 
   // GL rows run bottom-up, PNG rows top-down: write with a negative stride.
   std::string png;
@@ -279,12 +299,35 @@ std::string App::screenshot() {
   return png;
 }
 
+// Show the frame just drawn.  A browser presents the canvas by itself when
+// the frame callback returns.
+static void present([[maybe_unused]] GLFWwindow* window) {
+#if !defined(__EMSCRIPTEN__)
+  glfwSwapBuffers(window);
+#endif
+}
+
+void App::renderFrame() {
+  if (impl_->inFrame) throw Error("renderFrame() / screenshot() called from a hook; use capture()");
+  impl_->drawFrame(*this);
+  present(impl_->window);
+}
+
+std::string App::screenshot() {
+  if (impl_->inFrame) throw Error("renderFrame() / screenshot() called from a hook; use capture()");
+  impl_->drawFrame(*this);
+  std::string png = impl_->readPixels();
+  present(impl_->window);
+  return png;
+}
+
 void App::frame() {
   Impl& s = *impl_;
   const auto isActive = [&] {
     const double now = glfwGetTime();
     return s.redraw || now - s.lastActivity < kSettleSeconds || now >= s.wakeAt ||
-           ImGui::GetIO().WantTextInput;  // a text cursor blinks
+           ImGui::GetIO().WantTextInput ||  // a text cursor blinks
+           ImGui::IsAnyMouseDown();         // held buttons repeat, drags continue
   };
 #if defined(__EMSCRIPTEN__)
   glfwPollEvents();
@@ -305,7 +348,10 @@ int App::run(int argc, char** argv) {
   platform::init(argc, argv);
 
   glfwSetErrorCallback([](int, const char* description) { std::fprintf(stderr, "GLFW: %s\n", description); });
-  if (!glfwInit()) return 1;
+  if (!glfwInit()) {
+    platform::fatal("The window system could not be initialised.");
+    return 1;
+  }
 #if defined(__EMSCRIPTEN__)
   const char* glslVersion = "#version 300 es";
   glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_ES_API);
@@ -325,6 +371,7 @@ int App::run(int argc, char** argv) {
   s.window = glfwCreateWindow(int(config.width * monitorScale), int(config.height * monitorScale),
                               config.title.c_str(), nullptr, nullptr);
   if (!s.window) {
+    platform::fatal("This applet needs WebGL 2 (OpenGL 3.3 on the desktop), which is not available here.");
     glfwTerminate();
     return 1;
   }
@@ -378,7 +425,17 @@ int App::run(int argc, char** argv) {
 #endif
   ImGui_ImplOpenGL3_Init(glslVersion);
 
-  renderer_ = std::make_unique<Renderer>();
+  try {
+    renderer_ = std::make_unique<Renderer>();
+  } catch (const std::exception& e) {
+    platform::fatal(std::string("The renderer could not be set up: ") + e.what());
+    return 1;
+  }
+  // A first guess of the main view's rectangle, for code in setup() that
+  // looks at it; the frame loop sets it properly.
+  int windowWidth = 0, windowHeight = 0;
+  glfwGetWindowSize(s.window, &windowWidth, &windowHeight);
+  view.rect = {0.0f, 0.0f, float(std::max(windowWidth, 1)), float(std::max(windowHeight, 1))};
   s.sidebarOpen = !platform::option("embed").has_value();
 
   // Files arrive asynchronously; a failure to read one must not end the applet.
@@ -403,8 +460,7 @@ int App::run(int argc, char** argv) {
   // by tests and for documentation images.
   if (const auto path = platform::option("screenshot")) {
     for (int i = 0; i < 3; ++i) renderFrame();  // let the interface layout settle
-    platform::saveFile(*path, screenshot());
-    return 0;
+    return platform::saveFile(*path, screenshot()) ? 0 : 1;
   }
 #endif
 

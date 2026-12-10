@@ -74,7 +74,7 @@ function(af_add_applet name)
     configure_file("${AF_WEB_DIR}/${file}" "${dist}/${file}" COPYONLY)
   endforeach()
   # The Python client package, for the in-browser console (web/pyodide-host.js).
-  file(GLOB python_files "${AF_ROOT}/script/python/appletfw/*.py")
+  file(GLOB python_files CONFIGURE_DEPENDS "${AF_ROOT}/script/python/appletfw/*.py")
   foreach(file ${python_files})
     get_filename_component(file_name "${file}" NAME)
     configure_file("${file}" "${dist}/py/appletfw/${file_name}" COPYONLY)
@@ -94,7 +94,7 @@ endfunction()
 # so that it is available without any file access at run time.
 function(af_embed_asset target symbol file)
   get_filename_component(input "${file}" ABSOLUTE)
-  set(output "${CMAKE_CURRENT_BINARY_DIR}/af_asset_${symbol}.c")
+  set(output "${CMAKE_CURRENT_BINARY_DIR}/af_asset_${symbol}.cc")  # C++: consumers need no C compiler
   add_custom_command(
     OUTPUT "${output}"
     COMMAND ${CMAKE_COMMAND} -DINPUT=${input} -DOUTPUT=${output} -DSYMBOL=af_asset_${symbol}

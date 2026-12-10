@@ -56,6 +56,21 @@ TEST_CASE("malformed array descriptions are rejected") {
   CHECK_THROWS_AS(Arrays(Json::parse(R"([{"name":"a","dtype":"x9","shape":[1]}])"), payload), af::Error);  // bad dtype
 }
 
+TEST_CASE("oversized and misshapen arrays are rejected") {
+  const std::vector<std::byte> none;
+  // A shape whose byte size wraps around to 0 in 32-bit arithmetic.
+  CHECK_THROWS_AS(Arrays(Json::parse(R"([{"name":"a","dtype":"f8","shape":[536870912]}])"), none), af::Error);
+  CHECK_THROWS_AS(Arrays(Json::parse(R"([{"name":"a","dtype":"u1","shape":[65536,65536,65536]}])"), none), af::Error);
+  CHECK_THROWS_AS(Arrays(Json::parse(R"([{"name":"a","dtype":"u1","shape":[-1]}])"), none), std::exception);
+
+  // 3 x 2 is six numbers, but not points.
+  Arrays transposed;
+  transposed.add<double>("p", std::vector<double>{1, 2, 3, 4, 5, 6}, {3, 2});
+  CHECK_THROWS_AS(transposed.points("p"), af::Error);
+  CHECK_THROWS_AS(transposed.requireColumns("p", 3), af::Error);
+  CHECK_NOTHROW(transposed.requireColumns("p", 2));
+}
+
 TEST_CASE("the registry runs commands and reports errors in wire form") {
   af::CommandRegistry registry;
   registry.add("sum", "Sum the array `values`, times {scale}.", [](const Json& args, const Arrays& arrays) {

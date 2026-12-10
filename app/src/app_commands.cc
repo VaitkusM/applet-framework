@@ -4,6 +4,7 @@
 #include <af/commands.hh>
 
 #include <cstring>
+#include <optional>
 
 namespace af {
 namespace {
@@ -87,8 +88,8 @@ std::shared_ptr<T> replaceObject(Scene& scene, const Json& args, Args&&... rest)
 TriMesh meshFromArrays(const Arrays& arrays) {
   TriMesh mesh;
   mesh.points = arrays.points("points");
+  arrays.requireColumns("triangles", 3);
   const std::vector<Index> flat = arrays.get<Index>("triangles");
-  if (flat.size() % 3 != 0) throw Error("array 'triangles' must have shape M x 3");
   mesh.triangles.resize(flat.size() / 3);
   std::memcpy(static_cast<void*>(mesh.triangles.data()), flat.data(), flat.size() * sizeof(Index));
   for (Index i : flat)
@@ -100,7 +101,8 @@ TriMesh meshFromArrays(const Arrays& arrays) {
 
 void App::registerCommands() {
   CommandRegistry& c = commands();
-  // Most commands change what is shown: wrap them so that a frame follows.
+  // Commands that change what is shown are wrapped so that a frame follows;
+  // queries are not, so that polling an idle applet leaves it idle.
   const auto add = [&](const char* name, const char* help, Command command) {
     c.add(name, help, [this, command = std::move(command)](const Json& args, const Arrays& arrays) {
       Reply reply = command(args, arrays);
@@ -108,8 +110,11 @@ void App::registerCommands() {
       return reply;
     });
   };
+  const auto query = [&](const char* name, const char* help, Command command) {
+    c.add(name, help, std::move(command));
+  };
 
-  add("help", "List all commands: {name: description}.", [&c](const Json&, const Arrays&) {
+  query("help", "List all commands: {name: description}.", [&c](const Json&, const Arrays&) {
     Reply reply;
     reply.result = Json::object();
     for (const auto& [name, help] : c.list()) reply.result[name] = help;
@@ -121,7 +126,7 @@ void App::registerCommands() {
     scene.clear();
     return Reply{};
   });
-  add("scene.list", "List objects: [{name, visible, min, max}].", [this](const Json&, const Arrays&) {
+  query("scene.list", "List objects: [{name, visible, min, max}].", [this](const Json&, const Arrays&) {
     Reply reply;
     reply.result = Json::array();
     for (const auto& object : scene.objects) {
@@ -145,7 +150,7 @@ void App::registerCommands() {
     findObject<Object>(scene, args)->visible = args.value("visible", true);
     return Reply{};
   });
-  add("object.handles", "Get the draggable points of object {name} as currently offered; returns array points (N x 3).",
+  query("object.handles", "Get the draggable points of object {name} as currently offered; returns array points (N x 3).",
       [this](const Json& args, const Arrays&) {
         Reply reply;
         reply.arrays.addPoints("points", findObject<Object>(scene, args)->handles(style));
@@ -155,7 +160,9 @@ void App::registerCommands() {
       [this](const Json& args, const Arrays&) {
         const auto object = findObject<Object>(scene, args);
         const std::size_t index = args.at("index").get<std::size_t>();
-        object->moveHandle(index, toVec3(args.at("position")));
+        const Vec3 position = toVec3(args.at("position"));
+        if (index >= object->handles(sceneStyle()).size()) throw Error("the object has no such handle");
+        object->moveHandle(index, position);
         onEdit(*object, index);
         return Reply{};
       });
@@ -166,7 +173,7 @@ void App::registerCommands() {
         replaceObject<MeshObject>(scene, args, meshFromArrays(arrays));
         return Reply{};
       });
-  add("mesh.get", "Get mesh {name}; returns arrays points, triangles.",
+  query("mesh.get", "Get mesh {name}; returns arrays points, triangles.",
       [this](const Json& args, const Arrays&) {
         const TriMesh& mesh = findObject<MeshObject>(scene, args)->mesh();
         Reply reply;
@@ -188,7 +195,7 @@ void App::registerCommands() {
                                                      arrays.get<double>("values"));
         return Reply{};
       });
-  add("mesh.getField", "Get scalar field {field} of mesh {name} (\"mean\", \"gauss\" or custom); returns array values.",
+  query("mesh.getField", "Get scalar field {field} of mesh {name} (\"mean\", \"gauss\" or custom); returns array values.",
       [this](const Json& args, const Arrays&) {
         const auto values = findObject<MeshObject>(scene, args)->field(args.at("field").get<std::string>());
         if (values.empty()) throw Error("the mesh has no such field");
@@ -199,17 +206,22 @@ void App::registerCommands() {
   add("lines.set",
       "Add or replace lines {name, color?, width?, closed?}; array: points (N x 3, a polyline) or segments (2N x 3).",
       [this](const Json& args, const Arrays& arrays) {
+        // Read everything first: a bad request must not replace the object.
+        const bool segments = arrays.has("segments");
+        const std::vector<Vec3> points = arrays.points(segments ? "segments" : "points");
+        const std::optional<Vec3> color = args.contains("color") ? std::optional(toVec3(args["color"])) : std::nullopt;
         const auto lines = replaceObject<LinesObject>(scene, args);
-        if (args.contains("color")) lines->color = toVec3(args["color"]);
+        if (color) lines->color = *color;
         lines->width = args.value("width", lines->width);
-        if (arrays.has("segments")) lines->addSegments(arrays.points("segments"));
-        else lines->addPolyline(arrays.points("points"), args.value("closed", false));
+        if (segments) lines->addSegments(points);
+        else lines->addPolyline(points, args.value("closed", false));
         return Reply{};
       });
   add("points.set", "Add or replace points {name, color?, size?}; array: points (N x 3).",
       [this](const Json& args, const Arrays& arrays) {
+        const std::optional<Vec3> color = args.contains("color") ? std::optional(toVec3(args["color"])) : std::nullopt;
         const auto points = replaceObject<PointsObject>(scene, args, arrays.points("points"));
-        if (args.contains("color")) points->color = toVec3(args["color"]);
+        if (color) points->color = *color;
         points->size = args.value("size", points->size);
         return Reply{};
       });
@@ -223,10 +235,12 @@ void App::registerCommands() {
   // --- appearance --------------------------------------------------------------------
   add("style.set", "Set display options, e.g. {shading: \"field\", field: \"mean\", wireframe: true}.",
       [this](const Json& args, const Arrays&) {
-        styleFromJson(args, style);
+        Style changed = style;  // all or nothing
+        styleFromJson(args, changed);
+        style = std::move(changed);
         return Reply{};
       });
-  add("style.get", "Get all display options.", [this](const Json&, const Arrays&) {
+  query("style.get", "Get all display options.", [this](const Json&, const Arrays&) {
     return Reply{styleToJson(style), {}};
   });
   add("camera.fit", "Frame the whole scene.", [this](const Json&, const Arrays&) {
@@ -235,15 +249,22 @@ void App::registerCommands() {
   });
   add("camera.set", "Set any of {target, direction, up, distance, orthographic}.",
       [this](const Json& args, const Arrays&) {
-        Camera& camera = view.camera;
+        Camera camera = view.camera;  // all or nothing
         if (args.contains("target")) camera.target = toVec3(args["target"]);
-        if (args.contains("direction"))
-          camera.lookAlong(toVec3(args["direction"]), args.contains("up") ? toVec3(args["up"]) : camera.up());
-        if (args.contains("distance")) camera.distance = args["distance"].get<double>();
+        if (args.contains("direction")) {
+          const Vec3 direction = toVec3(args["direction"]);
+          if (direction.norm() == 0) throw Error("the direction must not be zero");
+          camera.lookAlong(direction, args.contains("up") ? toVec3(args["up"]) : camera.up());
+        }
+        if (args.contains("distance")) {
+          camera.distance = args["distance"].get<double>();
+          if (!(camera.distance > 0)) throw Error("the distance must be positive");
+        }
         if (args.contains("orthographic")) camera.orthographic = args["orthographic"].get<bool>();
+        view.camera = camera;
         return Reply{};
       });
-  add("camera.get", "Get {target, direction, up, distance, orthographic}.", [this](const Json&, const Arrays&) {
+  query("camera.get", "Get {target, direction, up, distance, orthographic}.", [this](const Json&, const Arrays&) {
     const Camera& camera = view.camera;
     Reply reply;
     reply.result["target"] = toJson(camera.target);
@@ -254,7 +275,7 @@ void App::registerCommands() {
     return reply;
   });
 
-  add("camera.project", "Map world {point} to the pixel {x, y, depth} of the main view (depth in [0, 1] if visible).",
+  query("camera.project", "Map world {point} to the pixel {x, y, depth} of the main view (depth in [0, 1] if visible).",
       [this](const Json& args, const Arrays&) {
         const Vec3 p = view.project(toVec3(args.at("point")));
         Reply reply;
@@ -263,16 +284,18 @@ void App::registerCommands() {
         reply.result["depth"] = p.z();
         return reply;
       });
-  add("edit.selection", "Get the handle selected for dragging: {name, index, position}, or null.",
-      [this](const Json&, const Arrays&) {
-        Reply reply;
-        if (const auto object = editor.selectedObject()) {
-          reply.result["name"] = object->name;
-          reply.result["index"] = editor.selectedHandle();
-          reply.result["position"] = toJson(object->handles(style)[editor.selectedHandle()]);
-        }
-        return reply;
-      });
+  query("edit.selection", "Get the handle selected for dragging: {name, index, position}, or null.",
+        [this](const Json&, const Arrays&) {
+          Reply reply;
+          const auto object = editor.selectedObject();
+          const auto position = editor.selectedPosition(sceneStyle());
+          if (object && position) {
+            reply.result["name"] = object->name;
+            reply.result["index"] = editor.selectedHandle();
+            reply.result["position"] = toJson(*position);
+          }
+          return reply;
+        });
 
   // --- introspection and testing ------------------------------------------------------
   add("key", "Press a key as on the keyboard: {key: \"M\"} (Dear ImGui key names).",
@@ -292,7 +315,7 @@ void App::registerCommands() {
         reply.arrays.add<std::uint8_t>("png", {reinterpret_cast<const std::uint8_t*>(png.data()), png.size()});
         return reply;
       });
-  add("stats", "Get {frames, objects}.", [this](const Json&, const Arrays&) {
+  query("stats", "Get {frames, objects}.", [this](const Json&, const Arrays&) {
     Reply reply;
     reply.result["frames"] = frameCount();
     reply.result["objects"] = scene.objects.size();

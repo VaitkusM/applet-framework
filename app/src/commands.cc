@@ -15,9 +15,14 @@ std::size_t itemSize(std::string_view dtype) {
   return valid ? size : 0;
 }
 
-std::size_t elementCount(const std::vector<std::size_t>& shape) {
+// Product of the dimensions.  Throws af::Error if it exceeds `limit`, which
+// also rules out overflow (descriptors come from scripts and other pages).
+std::size_t elementCount(const std::vector<std::size_t>& shape, std::size_t limit) {
   std::size_t count = 1;
-  for (std::size_t n : shape) count *= n;
+  for (std::size_t n : shape) {
+    if (n != 0 && count > limit / n) throw Error("array is larger than its data");
+    count *= n;
+  }
   return count;
 }
 
@@ -56,9 +61,11 @@ Arrays::Arrays(const Json& descriptors, std::span<const std::byte> payload) {
     Entry e;
     e.dtype = d.at("dtype").get<std::string>();
     e.shape = d.at("shape").get<std::vector<std::size_t>>();
-    const std::size_t size = itemSize(e.dtype) * elementCount(e.shape);
-    if (itemSize(e.dtype) == 0) throw Error("array has unsupported dtype '" + e.dtype + "'");
-    if (offset + size > payload.size()) throw Error("array data is shorter than its description");
+    const std::size_t item = itemSize(e.dtype);
+    if (item == 0) throw Error("array has unsupported dtype '" + e.dtype + "'");
+    // No array can hold more elements than the bytes that are left.
+    const std::size_t available = offset <= payload.size() ? payload.size() - offset : 0;
+    const std::size_t size = item * elementCount(e.shape, available / item);
     e.bytes.assign(payload.begin() + std::ptrdiff_t(offset), payload.begin() + std::ptrdiff_t(offset + size));
     offset += padded(size);
     entries_.insert_or_assign(d.at("name").get<std::string>(), std::move(e));
@@ -76,7 +83,7 @@ void Arrays::convert(const Entry& entry, std::string_view toDtype, void* out) {
     std::memcpy(out, entry.bytes.data(), entry.bytes.size());
     return;
   }
-  const std::size_t count = elementCount(entry.shape);
+  const std::size_t count = entry.bytes.size() / itemSize(entry.dtype);
   withType(entry.dtype, [&](auto source) {
     withType(toDtype, [&](auto target) {
       using S = decltype(source);
@@ -94,11 +101,17 @@ void Arrays::convert(const Entry& entry, std::string_view toDtype, void* out) {
 std::vector<std::size_t> Arrays::shape(std::string_view name) const { return entry(name).shape; }
 
 std::vector<Vec3> Arrays::points(std::string_view name) const {
+  requireColumns(name, 3);
   const std::vector<double> flat = get<double>(name);
-  if (flat.size() % 3 != 0) throw Error("array '" + std::string(name) + "' must have shape N x 3");
   std::vector<Vec3> out(flat.size() / 3);
   std::memcpy(static_cast<void*>(out.data()), flat.data(), flat.size() * sizeof(double));
   return out;
+}
+
+void Arrays::requireColumns(std::string_view name, std::size_t columns) const {
+  const Entry& e = entry(name);
+  if (e.shape.size() != 2 || e.shape[1] != columns)
+    throw Error("array '" + std::string(name) + "' must have shape N x " + std::to_string(columns));
 }
 
 void Arrays::addPoints(std::string name, std::span<const Vec3> points) {

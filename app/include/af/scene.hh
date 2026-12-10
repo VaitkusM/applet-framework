@@ -29,6 +29,18 @@ struct DrawContext {
   Range fieldRange;  // colour-map range of style.field over the whole scene
 };
 
+// Colours and sizes of control nets, as in the reference viewer.
+namespace look {
+inline const Vec3 kNetColor{0.3, 0.3, 1.0};
+inline const Vec3 kControlPointColor{1.0, 0.0, 1.0};
+inline constexpr float kNetWidth = 3.0f;
+inline constexpr float kControlPointSize = 8.0f;
+// Depth biases (see Renderer::drawLines) that keep lines visible on the
+// surface they lie on, and points visible on those lines.
+inline constexpr float kLineDepthBias = 1e-3f;
+inline constexpr float kPointDepthBias = 2e-3f;
+}  // namespace look
+
 class Object {
 public:
   explicit Object(std::string name) : name(std::move(name)) {}
@@ -50,15 +62,17 @@ public:
   // Move handle `index` to `position` and update the object accordingly.
   virtual void moveHandle(std::size_t /*index*/, const Vec3& /*position*/) {}
 
-  // Incremented by every change that affects the object's appearance, so that
-  // caches (GPU buffers, value ranges) know when to refresh.
+  // Changes with every change that affects the object's appearance, so that
+  // caches (GPU buffers, value ranges) know when to refresh.  Revisions are
+  // unique across all objects: no two states of any two objects share one.
   std::uint64_t revision() const { return revision_; }
 
 protected:
-  void touch() { ++revision_; }
+  void touch() { revision_ = nextRevision(); }
 
 private:
-  std::uint64_t revision_ = 1;
+  static std::uint64_t nextRevision();
+  std::uint64_t revision_ = nextRevision();
 };
 
 // A triangle mesh with per-vertex scalar fields.  The fields "mean" and
@@ -133,8 +147,8 @@ public:
   explicit LinesObject(std::string name) : Object(std::move(name)) {}
 
   Vec3 color{0.1, 0.1, 0.1};
-  float width = 2.0f;       // in pixels
-  float depthBias = 1e-4f;  // see Renderer::drawLines
+  float width = 2.0f;                     // in pixels
+  float depthBias = look::kLineDepthBias;  // see Renderer::drawLines
 
   void clear();
   // Append a polyline through `points` (closed: last joins first).
@@ -181,7 +195,7 @@ public:
 
   Vec3 color{0.9, 0.2, 0.2};
   float size = 6.0f;  // diameter in pixels
-  float depthBias = 1e-4f;
+  float depthBias = look::kPointDepthBias;
 
   const std::vector<Vec3>& points() const { return points_; }
   void setPoints(std::vector<Vec3> points);
@@ -234,12 +248,5 @@ private:
   mutable RangeCache rangeCache_;
 };
 
-// Colours and sizes of control nets, as in the reference viewer.
-namespace look {
-inline const Vec3 kNetColor{0.3, 0.3, 1.0};
-inline const Vec3 kControlPointColor{1.0, 0.0, 1.0};
-inline constexpr float kNetWidth = 3.0f;
-inline constexpr float kControlPointSize = 8.0f;
-}  // namespace look
 
 }  // namespace af

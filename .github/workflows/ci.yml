@@ -5,7 +5,6 @@ name: CI
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -18,7 +17,6 @@ jobs:
     with:
       applet: hello
       framework: .
-      deploy: ${{ github.event_name != 'pull_request' }}
     permissions:
       contents: read
       pages: write

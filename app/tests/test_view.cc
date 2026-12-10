@@ -77,6 +77,20 @@ TEST_CASE("worldPerPixel matches the projection") {
   }
 }
 
+TEST_CASE("lookAlong copes with degenerate input") {
+  af::Camera camera;
+  camera.lookAlong({0, 0, -1}, {0, 1, 0});
+  // Up parallel to the direction: still a proper rotation looking that way.
+  camera.lookAlong({0, -1, 0}, {0, 1, 0});
+  CHECK((camera.forward() - Vec3(0, -1, 0)).norm() < 1e-12);
+  CHECK(camera.rotation.norm() == doctest::Approx(1.0));
+  CHECK(camera.right().dot(camera.up()) == doctest::Approx(0.0));
+  // No direction at all: nothing changes.
+  const Vec3 before = camera.forward();
+  camera.lookAlong({0, 0, 0}, {0, 1, 0});
+  CHECK((camera.forward() - before).norm() == 0.0);
+}
+
 TEST_CASE("camera orientation helpers") {
   af::Camera camera;
   camera.lookAlong({0, 0, 1}, {1, 0, 0});

@@ -39,7 +39,7 @@ extra run-time checks.
 ## Test
 
 ```sh
-ctest --preset native         # unit tests of the geometry kernel
+ctest --preset native         # unit tests: geometry kernel, script commands, view maths
 ctest --preset web            # the same tests compiled to WebAssembly, run by Node.js
 ```
 

@@ -4,7 +4,8 @@
 //   * Shift + click on a handle selects it and shows three axis arrows.
 //   * Shift + drag on an arrow moves the handle along that axis.
 //   * Ctrl + drag (Cmd + drag on macOS) moves the handle in the screen plane.
-//   * Shift + click on empty space clears the selection.
+//   * Shift + click on another handle selects that one; on empty space it
+//     clears the selection.
 // With `clickSelects` set (useful on touch screens) a plain click or drag acts
 // like its Shift variant.
 #pragma once
@@ -12,6 +13,7 @@
 #include <af/scene.hh>
 
 #include <memory>
+#include <optional>
 
 namespace af {
 
@@ -29,12 +31,15 @@ public:
   // Process this frame's mouse input (read from Dear ImGui).  `hovered` says
   // whether the pointer is over the view and not over a widget.
   Result update(Scene& scene, const View& view, const Style& style, bool hovered);
-  // Draw the axis arrows at the selected handle, on top of the scene.
+  // Draw the axis arrows at the selected handle (depth-tested like the scene).
   void draw(Renderer& renderer, const View& view);
 
   // The object and handle index currently selected, or {null, 0}.
   std::shared_ptr<Object> selectedObject() const { return object_.lock(); }
   std::size_t selectedHandle() const { return handle_; }
+  // Where the selected handle is, or nothing if there is no selection or the
+  // object no longer offers that handle under `style`.
+  std::optional<Vec3> selectedPosition(const Style& style) const;
   void clear();
 
 private:

@@ -75,10 +75,10 @@ vec3 hue(float h) {
 // Diverging map of the reference viewer: green at 0, red at max, blue at min.
 vec3 curvatureColor(float d) {
   if (d < 0.0) {
-    float a = uRange.x != 0.0 ? min(d / uRange.x, 1.0) : 1.0;
+    float a = uRange.x != 0.0 ? clamp(d / uRange.x, 0.0, 1.0) : 1.0;
     return hue(120.0 + 120.0 * a);
   }
-  float a = uRange.y != 0.0 ? min(d / uRange.y, 1.0) : 1.0;
+  float a = uRange.y != 0.0 ? clamp(d / uRange.y, 0.0, 1.0) : 1.0;
   return hue(120.0 * (1.0 - a));
 }
 
@@ -158,7 +158,7 @@ layout(location = 1) in vec3 aEnd;    // per instance
 uniform mat4 uViewProjection;
 uniform vec2 uViewport;    // size of the view in framebuffer pixels
 uniform float uWidth;      // line width in framebuffer pixels
-uniform float uDepthBias;  // shift towards the viewer, in clip-space depth
+uniform float uClipBias;   // added to clip-space z (see Renderer::clipBias)
 
 void main() {
   vec4 a = uViewProjection * vec4(aStart, 1.0);
@@ -186,7 +186,7 @@ void main() {
 
   vec4 p = mix(a, b, end);
   p.xy += normal * side * uWidth / uViewport * p.w;
-  p.z -= uDepthBias * p.w;
+  p.z += uClipBias;
   gl_Position = p;
 }
 )glsl";
@@ -206,7 +206,7 @@ layout(location = 0) in vec3 aCenter;  // per instance
 uniform mat4 uViewProjection;
 uniform vec2 uViewport;    // size of the view in framebuffer pixels
 uniform float uSize;       // diameter in framebuffer pixels
-uniform float uDepthBias;
+uniform float uClipBias;   // added to clip-space z (see Renderer::clipBias)
 
 out vec2 vCorner;  // (-1..1, -1..1) across the quad
 
@@ -214,7 +214,7 @@ void main() {
   vCorner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
   vec4 p = uViewProjection * vec4(aCenter, 1.0);
   p.xy += vCorner * uSize / uViewport * p.w;
-  p.z -= uDepthBias * p.w;
+  p.z += uClipBias;
   gl_Position = p;
 }
 )glsl";

@@ -57,7 +57,7 @@ jobs:
         # Start the applet in headless Chrome; fails on any page error.
         run: |
           source "$EMSDK/emsdk_env.sh"
-          (cd ${{ inputs.framework }}/tools && npm install --silent)
+          (cd ${{ inputs.framework }}/tools && npm ci --silent)
           node ${{ inputs.framework }}/tools/drive.mjs build/web/dist/${{ inputs.applet }} \
             --eval "return Object.keys(af.call('help').result).length"
       - uses: actions/upload-pages-artifact@v3
@@ -66,7 +66,7 @@ jobs:
           path: build/web/dist/${{ inputs.applet }}
 
   deploy:
-    if: inputs.deploy && github.ref == 'refs/heads/main'
+    if: inputs.deploy && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     needs: build
     runs-on: ubuntu-latest
     permissions:

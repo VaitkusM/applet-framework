@@ -46,9 +46,14 @@ void openFile(std::string_view, std::function<void(File)>) {
                "or pass it on the command line.\n";
 }
 
-void saveFile(std::string_view name, std::string_view data) {
-  std::ofstream(std::string(name), std::ios::binary).write(data.data(), std::streamsize(data.size()));
+bool saveFile(std::string_view name, std::string_view data) {
+  std::ofstream out(std::string(name), std::ios::binary);
+  out.write(data.data(), std::streamsize(data.size()));
+  if (!out) std::cerr << "Cannot write " << name << "\n";
+  return bool(out);
 }
+
+void fatal(std::string_view message) { std::cerr << message << "\n"; }
 
 void fetch(std::string_view location, std::function<void(File)> done,
            std::function<void(std::string)> failed) {

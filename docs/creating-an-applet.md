@@ -45,9 +45,7 @@ copies extra static files next to `index.html`.
 class MyApplet : public af::App {
   // Once, when the window and the graphics context exist.
   void setup() override {
-    if (auto file = af::platform::readData(AF_DATA_DIR, "model.obj"))
-      scene.add<af::MeshObject>(file->name, af::readMesh(file->data, "obj"));
-    fitView();
+    if (auto file = af::platform::readData(AF_DATA_DIR, "model.obj")) onFile(*file);
   }
 
   // Every frame: the user interface, written with Dear ImGui.
@@ -58,10 +56,12 @@ class MyApplet : public af::App {
     endSidebar();
   }
 
-  // A file was dropped onto the applet (or named in the URL / on the command line).
+  // A file was dropped onto the applet (or named in the URL / on the command
+  // line).  readMesh() throws on a bad file; the framework shows the message.
   void onFile(af::File file) override {
+    af::TriMesh mesh = af::readMesh(file.data, af::formatOf(file.name));  // before touching the scene
     scene.clear();
-    scene.add<af::MeshObject>(file.name, af::readMesh(file.data, af::formatOf(file.name)));
+    scene.add<af::MeshObject>(file.name, std::move(mesh));
     fitView();
   }
 
@@ -84,6 +84,7 @@ What the base class gives you:
 | `beginSidebar()` / `endSidebar()` | a panel docked to the left for the controls |
 | `viewWidget(view, background, draw)` | a second view inside any ImGui window |
 | `status(message)` | a short message at the bottom of the view |
+| `capture(done)` | a picture of the window, delivered as PNG when the frame is complete |
 | `requestRedraw()` | needed only when you change something outside the hooks |
 
 Hooks: `setup()`, `gui()`, `draw(renderer)` for custom drawing, `onKey(key)`,
@@ -153,7 +154,7 @@ on:
   workflow_dispatch:
 jobs:
   applet:
-    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@main
+    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.1.0   # the release your submodule is at
     with:
       applet: my-applet
     permissions: { contents: read, pages: write, id-token: write }
@@ -178,3 +179,6 @@ To show it inside another web page, see [Embedding](embedding.md).
   user drags.
 - Hooks must not throw (except `onFile`, whose exceptions are shown as a
   status message). Catch errors where they occur and call `status()`.
+- The script commands can change the scene at any time (`scene.clear`,
+  `mesh.set`, ...). Do not keep indices into `scene.objects`; hold the
+  `shared_ptr` that `scene.add` returns, or look objects up when needed.

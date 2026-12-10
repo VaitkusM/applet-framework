@@ -31,7 +31,9 @@ Mat4 Camera::projectionMatrix(double aspect) const {
     m(2, 3) = -(zFar + zNear) / (zFar - zNear);
     m(3, 3) = 1.0;
   } else {
-    const double zNear = std::max(distance - margin, 1e-3 * (distance + sceneRadius));
+    // Not closer than 5 % of the distance: a tiny near plane wastes almost
+    // all depth precision on the space right in front of the eye.
+    const double zNear = std::max(distance - margin, 0.05 * distance);
     const double f = 1.0 / std::tan(0.5 * fovY);
     m(0, 0) = f / aspect;
     m(1, 1) = f;
@@ -52,8 +54,14 @@ void Camera::fit(const Box3& box, double aspect) {
 }
 
 void Camera::lookAlong(const Vec3& direction, const Vec3& upHint) {
+  if (direction.norm() == 0) return;  // no direction: keep the orientation
   const Vec3 back = -direction.normalized();
-  const Vec3 r = upHint.cross(back).normalized();
+  Vec3 r = upHint.cross(back);
+  if (r.norm() < 1e-9 * std::max(upHint.norm(), 1e-300)) {
+    // The hint is (anti)parallel to the direction: any perpendicular will do.
+    r = (std::abs(back.x()) < 0.9 ? Vec3::UnitX() : Vec3::UnitY()).cross(back);
+  }
+  r.normalize();
   Eigen::Matrix3d m;
   m.col(0) = r;
   m.col(1) = back.cross(r);

@@ -48,8 +48,10 @@ public:
   // Throws af::Error if it is missing.
   template <class T>
   std::vector<T> get(std::string_view name) const;
-  // Convenience: an N x 3 array as points.
+  // Convenience: an N x 3 array as points.  Throws af::Error for another shape.
   std::vector<Vec3> points(std::string_view name) const;
+  // Throws af::Error unless the array has shape N x `columns`.
+  void requireColumns(std::string_view name, std::size_t columns) const;
   // The shape of an array, e.g. {N, 3}.
   std::vector<std::size_t> shape(std::string_view name) const;
 
@@ -131,9 +133,9 @@ const char* Arrays::dtypeOf() {
 template <class T>
 std::vector<T> Arrays::get(std::string_view name) const {
   const Entry& e = entry(name);
-  std::size_t count = 1;
-  for (std::size_t n : e.shape) count *= n;
-  std::vector<T> out(count);
+  // The element count follows from the bytes held, which were checked
+  // against the shape when the array was created.
+  std::vector<T> out(e.bytes.size() / (e.dtype[1] - '0'));
   convert(e, dtypeOf<T>(), out.data());
   return out;
 }

@@ -41,7 +41,8 @@ public:
   // current orientation.  `aspect` is width / height of the viewport.
   void fit(const Box3& box, double aspect);
   // Look in `direction` with `upHint` pointing up on screen (neither needs to
-  // be normalised; they must not be parallel).
+  // be normalised).  If they are parallel some other up direction is chosen;
+  // a zero direction is ignored.
   void lookAlong(const Vec3& direction, const Vec3& upHint);
   // Rotate about the target by the given angles (radians) around the camera's
   // up and right axes: a free trackball without a preferred "up".

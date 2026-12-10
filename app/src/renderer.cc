@@ -18,6 +18,7 @@ enum : GLuint { kPosition = 0, kNormal = 1, kScalar = 2 };
 // GL works in single precision; geometry is kept in double on the CPU.
 std::vector<float> toFloats(std::span<const Vec3> points) {
   std::vector<float> out(points.size() * 3);
+  if (points.empty()) return out;
   Eigen::Map<Eigen::Matrix<float, 3, Eigen::Dynamic>>(out.data(), 3, Eigen::Index(points.size())) =
       Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>>(points.data()->data(), 3,
                                                                  Eigen::Index(points.size()))
@@ -86,7 +87,7 @@ void MeshBuffers::set(const TriMesh& mesh, std::span<const Vec3> normals) {
   indices.reserve(mesh.triangles.size() * 3 + edges.size() * 2);
   for (const auto& t : mesh.triangles) indices.insert(indices.end(), t.begin(), t.end());
   for (const auto& e : edges) indices.insert(indices.end(), e.begin(), e.end());
-  triangles_.set<Index>(GL_ELEMENT_ARRAY_BUFFER, indices);
+  indices_.set<Index>(GL_ELEMENT_ARRAY_BUFFER, indices);
   triangleIndices_ = GLsizei(mesh.triangles.size() * 3);
   edgeIndices_ = GLsizei(edges.size() * 2);
 
@@ -159,6 +160,7 @@ void Renderer::setView(const View& view, float framebufferScale, int framebuffer
   view_ = view.camera.viewMatrix().cast<float>();
   projection_ = view.camera.projectionMatrix(view.aspect()).cast<float>();
   scale_ = framebufferScale;
+  orthographicDistance_ = view.camera.orthographic ? float(view.camera.distance) : 0.0f;
   viewportPixels_ = {view.rect.w * scale_, view.rect.h * scale_};
 
   // GL's window origin is the bottom-left corner; View rectangles are top-left.
@@ -177,9 +179,15 @@ void Renderer::clear(const Vec3& color) {
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
-void Renderer::clearDepth() {
-  setCommonState();
-  glClear(GL_DEPTH_BUFFER_BIT);
+// The clip-space z offset that moves a point the fraction `depthBias` of its
+// distance towards the viewer.  With eye-space depth d, a perspective
+// projection has z_clip = A d + B and w = d; scaling d by (1 - bias) and
+// renormalising to the old w gives z_clip + B bias / (1 - bias), the same for
+// every point.  An orthographic projection has z_clip = -A z_eye + B and w = 1;
+// there the shift is the fraction of the camera's distance to its target.
+float Renderer::clipBias(float depthBias) const {
+  if (orthographicDistance_ > 0) return projection_(2, 2) * depthBias * orthographicDistance_;
+  return projection_(2, 3) * depthBias / (1.0f - depthBias);
 }
 
 void Renderer::drawMesh(const MeshBuffers& mesh, const Style& style, Range fieldRange,
@@ -242,7 +250,7 @@ void Renderer::drawLines(const LineBuffers& lines, const Vec3& color, float widt
   lineShader_.set("uViewProjection", Mat4f(projection_ * view_));
   lineShader_.set("uViewport", viewportPixels_);
   lineShader_.set("uWidth", widthPixels * scale_);
-  lineShader_.set("uDepthBias", depthBias);
+  lineShader_.set("uClipBias", clipBias(depthBias));
   lineShader_.set("uColor", toFloat(color));
   glBindVertexArray(lines.vao_.id());
   glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, lines.count_);
@@ -257,7 +265,7 @@ void Renderer::drawPoints(const PointBuffers& points, const Vec3& color, float s
   pointShader_.set("uViewProjection", Mat4f(projection_ * view_));
   pointShader_.set("uViewport", viewportPixels_);
   pointShader_.set("uSize", sizePixels * scale_);
-  pointShader_.set("uDepthBias", depthBias);
+  pointShader_.set("uClipBias", clipBias(depthBias));
   pointShader_.set("uColor", toFloat(color));
   glBindVertexArray(points.vao_.id());
   glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, points.count_);

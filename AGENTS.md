@@ -37,8 +37,10 @@ any script command (`af.call('help').result` lists them).
 
 ## Rules that are easy to break
 
-- **Two targets, one code path.** Only `app/src/platform_*.cc`, `app/src/app.cc`
-  and `app/include/af/gl.hh` may contain `__EMSCRIPTEN__` conditionals.
+- **Two targets, one code path.** `__EMSCRIPTEN__` conditionals belong in
+  `app/src/platform_*.cc`, `app/src/app.cc` and `app/include/af/gl.hh`; the
+  only others are the shader preamble in `app/src/gpu.cc` and the exported
+  entry point at the end of `app/src/commands.cc`.
 - **GL subset.** Use only what exists in both WebGL2 and OpenGL 3.3 core: no
   `glPolygonMode`, no wide lines, no geometry shaders, no `GL_QUADS`.
 - **Render on demand.** Nothing is drawn while idle. Code that changes the
@@ -53,6 +55,11 @@ any script command (`af.call('help').result` lists them).
 - **`af_geom` stays graphics-free** and every public function there has a test.
 - Exceptions: parsers throw `af::Error`; `App` hooks other than `onFile` must
   not let exceptions escape (Dear ImGui would be left mid-frame).
+- **No frame inside a frame.** `renderFrame()` and `screenshot()` are for code
+  between frames (script commands); from a hook — a menu item, a button — use
+  `capture()`, which delivers the picture when the frame is complete.
+- **Commands are all-or-nothing**: validate every argument before changing
+  anything, and throw `af::Error` on failure so that scripts see it.
 - Comments explain *why*; public declarations state units and conventions
   (pixels are logical pixels, origin top-left; triangles are counter-clockwise
   seen from outside; angles are radians unless the name says degrees).

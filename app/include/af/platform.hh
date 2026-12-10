@@ -42,8 +42,12 @@ bool hasFileDialog();
 void openFile(std::string_view accept, std::function<void(File)> done);
 
 // Hand a file to the user: a download in the browser, a file in the current
-// directory on the desktop.
-void saveFile(std::string_view name, std::string_view data);
+// directory on the desktop.  Returns false if it could not be written.
+bool saveFile(std::string_view name, std::string_view data);
+
+// Report an error that the applet cannot recover from: shown over the page
+// in the browser, printed on the desktop.
+void fatal(std::string_view message);
 
 // Load a URL (browser) or a path (desktop).
 void fetch(std::string_view location, std::function<void(File)> done,
