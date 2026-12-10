@@ -121,6 +121,10 @@ applet is therefore available in all of these at once. See
 - `cmake/AfApplet.cmake` — `af_add_applet()`, which holds every Emscripten
   link setting and assembles the `dist/` directory, and `af_embed_asset()`,
   which compiles a binary file into a library.
+- `cmake/AfShell.cmake` — writes an applet's `index.html` after every link,
+  stamped with a hash of the files it loads. The page requests all of them
+  with `?v=<hash>`, so a browser or CDN cache can never pair the JavaScript
+  of one build with the WebAssembly of another.
 - `.github/workflows/build-applet.yml` — a reusable workflow that applet
   repositories call to test, build and publish on GitHub Pages.
 

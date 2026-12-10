@@ -154,7 +154,7 @@ on:
   workflow_dispatch:
 jobs:
   applet:
-    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.4.0   # the release your submodule is at
+    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.4.1   # the release your submodule is at
     with:
       applet: my-applet
     permissions: { contents: read, pages: write, id-token: write }

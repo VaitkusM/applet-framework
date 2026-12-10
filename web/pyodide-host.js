@@ -89,7 +89,8 @@ async function loadPython(print, setStatus) {
   // The working directory is on Python's module search path.
   pyodide.FS.mkdirTree('appletfw');
   await Promise.all(APPLETFW_FILES.map(async (file) => {
-    const response = await fetch(new URL(`./py/appletfw/${file}`, import.meta.url));
+    // With this module's own "?v=<version>", to get the files of the same build.
+    const response = await fetch(new URL(`./py/appletfw/${file}${new URL(import.meta.url).search}`, import.meta.url));
     if (!response.ok) throw new Error(`cannot load py/appletfw/${file} (HTTP ${response.status})`);
     pyodide.FS.writeFile(`appletfw/${file}`, await response.text());
   }));

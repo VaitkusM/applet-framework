@@ -32,6 +32,9 @@ A browser build is a directory of static files (`build/web/dist/<applet>/`):
 `<applet>.data`, and a few helper scripts. Copy it to any web server. It must
 be served over HTTP(S) — opening `index.html` from the file system does not
 work, because browsers refuse to load WebAssembly from `file://` URLs.
+`index.html` refers to the other files with a version (`?v=...`) that changes
+with every build, so a redeployed applet is picked up without a hard reload
+once the page itself has been refreshed.
 
 The presets `native-debug` and `web-debug` build without optimisation and with
 extra run-time checks.

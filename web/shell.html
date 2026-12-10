@@ -30,8 +30,9 @@
   <canvas id="canvas" tabindex="0"></canvas>
   <div id="af-message">Loading @AF_APPLET_TITLE@&hellip;</div>
   <script type="module">
-    import { startApplet } from './af.js';
-    startApplet('@AF_APPLET_NAME@');
+    // The version in the URLs keeps the files of one build together; see cmake/AfShell.cmake.
+    import { startApplet } from './af.js?v=@AF_APPLET_VERSION@';
+    startApplet('@AF_APPLET_NAME@', '@AF_APPLET_VERSION@');
   </script>
 </body>
 </html>

@@ -187,7 +187,12 @@ function reportCrashes() {
 //   ?embed          the page is shown inside another one
 //   ?bridge=<url>   connect to a local Python / Julia process
 //   ?python[=<url>] show a Python console (and run the script at <url>)
-export async function startApplet(name) {
+//
+// `version` identifies the build: it is appended to the URL of every file
+// loaded, so that cached files of an older build are never mixed with those
+// of this one (JavaScript and WebAssembly of different builds do not fit).
+export async function startApplet(name, version = '') {
+  const versioned = (url) => (version ? `${url}?v=${version}` : url);
   const canvas = document.getElementById('canvas');
   const message = document.getElementById('af-message');
   const options = new URLSearchParams(location.search);
@@ -197,16 +202,17 @@ export async function startApplet(name) {
     canvas.addEventListener('contextmenu', (event) => event.preventDefault());
     globalThis.afShowFatal = showFatal;
     reportCrashes();
-    const { default: createApplet } = await import(`./${name}.js`);
-    const module = await createApplet({ canvas });
+    const { default: createApplet } = await import(versioned(`./${name}.js`));
+    // locateFile: where the module finds its .wasm and .data files.
+    const module = await createApplet({ canvas, locateFile: (file, prefix) => versioned(prefix + file) });
     const applet = new Applet(module);
     window.af = applet;
     listenForMessages(applet);
     message?.remove();
 
     // Optional features, loaded only when asked for.
-    if (options.has('bridge')) (await import('./bridge.js')).connectBridge(applet, options.get('bridge'));
-    if (options.has('python')) (await import('./pyodide-host.js')).startPython(applet, options.get('python'));
+    if (options.has('bridge')) (await import(versioned('./bridge.js'))).connectBridge(applet, options.get('bridge'));
+    if (options.has('python')) (await import(versioned('./pyodide-host.js'))).startPython(applet, options.get('python'));
     return applet;
   } catch (error) {
     if (message) message.textContent = `This applet could not start.\n${error.message ?? error}`;

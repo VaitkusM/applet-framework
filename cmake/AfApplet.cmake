@@ -66,10 +66,15 @@ function(af_add_applet name)
     set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${data_files})
   endif()
 
-  # The page around the wasm module.
-  set(AF_APPLET_NAME "${name}")
-  set(AF_APPLET_TITLE "${ARG_TITLE}")
-  configure_file("${AF_WEB_DIR}/shell.html" "${dist}/index.html" @ONLY)
+  # The page around the wasm module is written after every link, stamped
+  # with a version computed from the files it loads (see AfShell.cmake).
+  add_custom_command(TARGET ${name} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} "-DAF_APPLET_NAME=${name}" "-DAF_APPLET_TITLE=${ARG_TITLE}"
+            "-DSHELL=${AF_WEB_DIR}/shell.html" "-DDIST=${dist}" -P "${AF_ROOT}/cmake/AfShell.cmake"
+    COMMENT "Writing ${name}/index.html"
+    VERBATIM)
+  set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS
+    "${AF_WEB_DIR}/shell.html" "${AF_ROOT}/cmake/AfShell.cmake")
   foreach(file af.js embed.js bridge.js pyodide-host.js)
     configure_file("${AF_WEB_DIR}/${file}" "${dist}/${file}" COPYONLY)
   endforeach()
