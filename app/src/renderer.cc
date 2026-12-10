@@ -301,9 +301,10 @@ void Renderer::drawMesh(const MeshBuffers& mesh, const Style& style, Range field
 
   if (style.solid) {
     s.set("uShading", int(shading));
-    // Push the surface back a little so that edges and lines drawn on it win
-    // the depth test.
-    glEnable(GL_POLYGON_OFFSET_FILL);
+    // Push an opaque surface back a little so that edges and lines drawn on
+    // it win the depth test — and so does a transparent surface lying on it
+    // (an overlay such as a ribbon), which is therefore not pushed back.
+    if (opacity >= 1.0f) glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1.0f, 1.0f);
     if (opacity < 1.0f) {
       // Far side first, then the near side over it: right for convex shapes

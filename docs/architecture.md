@@ -81,6 +81,9 @@ Three shader programs (`app/src/shaders.hh`):
 - **Lines** and **points**: one instance per segment / point, expanded in the
   vertex shader to a screen-space quad of constant pixel size (WebGL cannot
   draw wide lines).
+- **Iso-lines** of several fields at once are not a shader effect:
+  `af::isolines()` (in `af_geom`) finds them as points on mesh edges, which
+  are then placed on any embedding of the mesh and drawn as lines.
 - **Tubes** and **spheres** (`Style::solidMarkers`): the same instances drawn
   as a small cylinder or sphere mesh whose radius is computed per vertex to
   cover a given number of pixels. They are real, lit geometry, so they hide

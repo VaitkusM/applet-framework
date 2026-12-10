@@ -5,6 +5,7 @@
 add_library(af_geom STATIC
   src/color.cc
   src/curvature.cc
+  src/isolines.cc
   src/mesh.cc
   src/mesh_io.cc
   src/spline.cc
@@ -18,6 +19,7 @@ if(AF_BUILD_TESTS)
     tests/main.cc
     tests/test_color.cc
     tests/test_curvature.cc
+    tests/test_isolines.cc
     tests/test_mesh.cc
     tests/test_mesh_io.cc
     tests/test_spline.cc)

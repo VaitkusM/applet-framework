@@ -3,6 +3,7 @@
 
 #include "af/geom/color.hh"
 #include "af/geom/curvature.hh"
+#include "af/geom/isolines.hh"
 #include "af/geom/mesh.hh"
 #include "af/geom/mesh_io.hh"
 #include "af/geom/spline.hh"
