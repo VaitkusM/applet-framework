@@ -111,9 +111,10 @@ normals, discrete curvature and NURBS evaluation, all on
 Eigen itself — dense and sparse linear algebra, decompositions, solvers — is
 available to every applet (`#include <Eigen/Sparse>` etc.) and is compiled
 with SIMD in the browser. Larger C or C++ libraries can be added as CMake
-targets and passed to `af_add_applet(... LIBS ...)`; give them the
-`af_flags` interface target so that they are compiled with the same exception
-and SIMD settings.
+targets and passed to `af_add_applet(... LIBS ...)`; link them to the
+`af_abi_flags` interface target so that they are compiled with the same
+exception and SIMD settings (`af_flags` adds the framework's C++20 language
+level on top).
 
 ### Making the applet scriptable
 

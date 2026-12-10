@@ -145,6 +145,12 @@ void App::registerCommands() {
     findObject<Object>(scene, args)->visible = args.value("visible", true);
     return Reply{};
   });
+  add("object.handles", "Get the draggable points of object {name} as currently offered; returns array points (N x 3).",
+      [this](const Json& args, const Arrays&) {
+        Reply reply;
+        reply.arrays.addPoints("points", findObject<Object>(scene, args)->handles(style));
+        return reply;
+      });
   add("object.moveHandle", "Move handle {index} of object {name} to {position}.",
       [this](const Json& args, const Arrays&) {
         const auto object = findObject<Object>(scene, args);

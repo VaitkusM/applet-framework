@@ -1,22 +1,26 @@
 # AfFlags.cmake — compiler and linker settings shared by every target.
 #
-# `af_flags` is an INTERFACE target.  Linking to it (directly, or through
-# af_geom / af) gives a target the same language level, exception model and
-# SIMD settings as the framework.  Under Emscripten these MUST agree across all
-# translation units and at link time, which is why they live in one place.
+#   af_abi_flags   settings that MUST agree across all translation units and
+#                  at link time (under Emscripten: the exception model and
+#                  SIMD).  Give it to third-party libraries that keep their
+#                  own language level.
+#   af_flags       af_abi_flags plus the framework's language level (C++20).
+#                  Linking af_geom or af brings it along.
 
 include_guard(GLOBAL)
 
-add_library(af_flags INTERFACE)
-target_compile_features(af_flags INTERFACE cxx_std_20)
-
+add_library(af_abi_flags INTERFACE)
 if(EMSCRIPTEN)
   # Native WebAssembly exceptions: near-zero cost when nothing is thrown, and
   # required because some geometry libraries report errors by throwing.
   # SIMD128 lets Eigen vectorise its kernels (supported by all current browsers).
-  target_compile_options(af_flags INTERFACE -fwasm-exceptions -msimd128)
-  target_link_options(af_flags INTERFACE -fwasm-exceptions)
+  target_compile_options(af_abi_flags INTERFACE -fwasm-exceptions -msimd128)
+  target_link_options(af_abi_flags INTERFACE -fwasm-exceptions)
 endif()
+
+add_library(af_flags INTERFACE)
+target_link_libraries(af_flags INTERFACE af_abi_flags)
+target_compile_features(af_flags INTERFACE cxx_std_20)
 
 # Warnings for the framework's own sources (not propagated to dependents).
 function(af_enable_warnings target)

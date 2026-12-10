@@ -209,6 +209,7 @@ returns `null`.
 | `scene.clear` | | | Removes all objects |
 | `object.remove` | `{name}` | | |
 | `object.show` | `{name, visible?}` (default `true`) | | |
+| `object.handles` | `{name}` | → `points` (N×3) | The object's draggable points, as offered with the current display options |
 | `object.moveHandle` | `{name, index, position}` | | Moves one handle (a mesh vertex, a control point) as if dragged; the applet's `onEdit` runs |
 
 ### Content
