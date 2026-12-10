@@ -56,3 +56,15 @@ else()
     target_compile_definitions(af PUBLIC GL_SILENCE_DEPRECATION)
   endif()
 endif()
+
+# Unit tests of the parts that need no window: script commands and view maths.
+if(AF_BUILD_TESTS)
+  add_executable(af_tests tests/main.cc tests/test_commands.cc tests/test_view.cc)
+  target_link_libraries(af_tests PRIVATE af doctest::doctest)
+  af_enable_warnings(af_tests)
+  if(EMSCRIPTEN)
+    # Run by node under ctest; nothing here touches the canvas.
+    target_link_options(af_tests PRIVATE -sENVIRONMENT=node -sALLOW_MEMORY_GROWTH)
+  endif()
+  add_test(NAME af COMMAND af_tests)
+endif()

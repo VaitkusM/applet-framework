@@ -1,0 +1,97 @@
+// Camera and View: projection round trips and framing.
+#include <af/view.hh>
+
+#include <doctest.h>
+
+#include <cmath>
+
+using af::Vec2;
+using af::Vec3;
+
+namespace {
+af::View makeView(bool orthographic) {
+  af::View view;
+  view.rect = {100, 50, 800, 600};
+  view.camera.orthographic = orthographic;
+  view.camera.lookAlong({-1, -2, -3}, {0, 0, 1});
+  af::Box3 box;
+  box.extend(Vec3(-1, -2, -3));
+  box.extend(Vec3(4, 5, 6));
+  view.fit(box);
+  return view;
+}
+}  // namespace
+
+TEST_CASE("project and unproject are inverse") {
+  for (bool orthographic : {false, true}) {
+    const af::View view = makeView(orthographic);
+    for (const Vec3& p : {Vec3(0, 0, 0), Vec3(4, 5, 6), Vec3(-1, 3, 2)}) {
+      const Vec3 pixel = view.project(p);
+      CHECK(pixel.z() > 0);
+      CHECK(pixel.z() < 1);
+      CHECK((view.unproject(pixel) - p).norm() < 1e-9);
+    }
+  }
+}
+
+TEST_CASE("the target projects to the centre of the view") {
+  for (bool orthographic : {false, true}) {
+    const af::View view = makeView(orthographic);
+    const Vec3 pixel = view.project(view.camera.target);
+    CHECK(pixel.x() == doctest::Approx(100 + 400));
+    CHECK(pixel.y() == doctest::Approx(50 + 300));
+  }
+}
+
+TEST_CASE("fit makes the whole box visible") {
+  for (bool orthographic : {false, true}) {
+    const af::View view = makeView(orthographic);
+    for (int corner = 0; corner < 8; ++corner) {
+      const Vec3 p(corner & 1 ? 4 : -1, corner & 2 ? 5 : -2, corner & 4 ? 6 : -3);
+      const Vec3 pixel = view.project(p);
+      CHECK(view.rect.contains(float(pixel.x()), float(pixel.y())));
+      CHECK(pixel.z() > 0);
+      CHECK(pixel.z() < 1);
+    }
+  }
+}
+
+TEST_CASE("rays pass through the points they were aimed at") {
+  for (bool orthographic : {false, true}) {
+    const af::View view = makeView(orthographic);
+    const Vec3 p(1, 2, 0.5);
+    const Vec3 pixel = view.project(p);
+    const af::Ray ray = view.ray(Vec2(pixel.x(), pixel.y()));
+    CHECK(ray.direction.norm() == doctest::Approx(1.0));
+    CHECK((p - ray.origin).cross(ray.direction).norm() < 1e-9);  // p lies on the ray
+  }
+}
+
+TEST_CASE("worldPerPixel matches the projection") {
+  for (bool orthographic : {false, true}) {
+    const af::View view = makeView(orthographic);
+    const Vec3 p = view.camera.target;
+    const double step = view.worldPerPixel(p);
+    const Vec3 moved = view.project(p + view.camera.right() * step);
+    CHECK(moved.x() - view.project(p).x() == doctest::Approx(1.0).epsilon(1e-6));
+  }
+}
+
+TEST_CASE("camera orientation helpers") {
+  af::Camera camera;
+  camera.lookAlong({0, 0, 1}, {1, 0, 0});
+  CHECK((camera.forward() - Vec3(0, 0, 1)).norm() < 1e-12);
+  CHECK((camera.up() - Vec3(1, 0, 0)).norm() < 1e-12);
+  // The eye sits `distance` behind the target.
+  CHECK((camera.eye() - (camera.target - camera.forward() * camera.distance)).norm() < 1e-12);
+  // Orbiting keeps the distance to the target.
+  camera.orbit(0.3, -0.2);
+  CHECK((camera.eye() - camera.target).norm() == doctest::Approx(camera.distance));
+  // Perspective and orthographic agree on the size of things at the target.
+  af::View view;
+  view.rect = {0, 0, 640, 480};
+  view.camera = camera;
+  const double perspective = view.worldPerPixel(camera.target);
+  view.camera.orthographic = true;
+  CHECK(view.worldPerPixel(camera.target) == doctest::Approx(perspective));
+}
