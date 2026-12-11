@@ -107,7 +107,7 @@ smallest complete example.
 ### Numerics
 
 `af_geom` (`#include <af/geom/geom.hh>`) contains meshes, mesh file formats,
-normals, discrete curvature and NURBS evaluation, all on
+normals, discrete curvature, iso-lines, ray picking and NURBS evaluation, all on
 [Eigen](https://eigen.tuxfamily.org) types (`af::Vec3` is `Eigen::Vector3d`).
 Eigen itself — dense and sparse linear algebra, decompositions, solvers — is
 available to every applet (`#include <Eigen/Sparse>` etc.) and is compiled
@@ -154,7 +154,7 @@ on:
   workflow_dispatch:
 jobs:
   applet:
-    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.4.2   # the release your submodule is at
+    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.5.0   # the release your submodule is at
     with:
       applet: my-applet
     permissions: { contents: read, pages: write, id-token: write }

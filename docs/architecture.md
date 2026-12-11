@@ -84,6 +84,11 @@ Three shader programs (`app/src/shaders.hh`):
 - **Iso-lines** of several fields at once are not a shader effect:
   `af::isolines()` (in `af_geom`) finds them as points on mesh edges, which
   are then placed on any embedding of the mesh and drawn as lines.
+- **Picking a point of a mesh** is done on the CPU as well: `af::intersect()`
+  (in `af_geom`) gives the triangle and barycentric weights where the ray of
+  `View::ray()` meets a mesh, `af::locate()` the same for a position in a
+  planar triangulation, and `af::interpolate()` the value there of anything
+  given per vertex.
 - **Tubes** and **spheres** (`Style::solidMarkers`): the same instances drawn
   as a small cylinder or sphere mesh whose radius is computed per vertex to
   cover a given number of pixels. They are real, lit geometry, so they hide

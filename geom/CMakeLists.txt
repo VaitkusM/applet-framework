@@ -8,6 +8,7 @@ add_library(af_geom STATIC
   src/isolines.cc
   src/mesh.cc
   src/mesh_io.cc
+  src/pick.cc
   src/spline.cc
   src/text.cc)
 target_include_directories(af_geom PUBLIC include)
@@ -22,6 +23,7 @@ if(AF_BUILD_TESTS)
     tests/test_isolines.cc
     tests/test_mesh.cc
     tests/test_mesh_io.cc
+    tests/test_pick.cc
     tests/test_spline.cc)
   target_link_libraries(af_geom_tests PRIVATE af_geom doctest::doctest)
   af_enable_warnings(af_geom_tests)
