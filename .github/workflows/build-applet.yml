@@ -3,7 +3,7 @@
 #
 #   jobs:
 #     pages:
-#       uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@main
+#       uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.5.2   # the release the submodule is at
 #       with:
 #         applet: my-applet          # the af_add_applet() target name
 #       permissions: { contents: read, pages: write, id-token: write }

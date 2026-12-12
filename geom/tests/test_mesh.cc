@@ -97,6 +97,11 @@ TEST_CASE("uniqueEdges lists each edge once, sorted") {
   CHECK(uniqueEdges(test::tetrahedron()) == Edges{{0, 1}, {0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 3}});
   CHECK(uniqueEdges(test::cube()).size() == 18);  // 12 cube edges + 6 face diagonals
   CHECK(uniqueEdges(TriMesh()).empty());
+  // A triangle with a repeated vertex contributes its one real edge.
+  TriMesh degenerate;
+  degenerate.points = {Vec3(0, 0, 0), Vec3(1, 0, 0)};
+  degenerate.triangles = {{0, 0, 1}};
+  CHECK(uniqueEdges(degenerate) == Edges{{0, 1}});
 
   // An open strip of two triangles, with its diagonal given in both directions.
   const TriMesh strip{{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}}, {{2, 0, 1}, {0, 2, 3}}};

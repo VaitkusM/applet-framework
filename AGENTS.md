@@ -10,7 +10,7 @@ Read this first; it is the shortest path to a correct change.
 | `app/` | `af`: App, View / Camera, Renderer, Scene and objects, HandleEditor, panels, commands, platform layer. |
 | `app/src/shaders.hh` | All GLSL. Written for GLSL ES 3.00; must also compile as `#version 330 core`. |
 | `web/` | The page around an applet (`shell.html`), its JavaScript API (`af.js`), embedding, bridge, Pyodide. |
-| `cmake/` | `AfApplet.cmake` (`af_add_applet`, every Emscripten flag), `AfDeps.cmake` (pinned dependencies), `AfFlags.cmake`. |
+| `cmake/` | `AfApplet.cmake` (`af_add_applet`, the Emscripten link settings of applets), `AfDeps.cmake` (pinned dependencies), `AfFlags.cmake`. |
 | `examples/hello/` | Smallest applet; the template for new ones and the CI smoke test. |
 | `script/` | Python and Julia client packages. |
 | `tools/` | `setup-emsdk.sh`, `env.sh`, `drive.mjs` (headless-browser test driver), `test-web.mjs` (bridge, Python console and embedding tests), `browser.mjs` (their shared helpers). |
@@ -47,8 +47,9 @@ any script command (`af.call('help').result` lists them).
   picture outside the `App` hooks must call `App::requestRedraw()`.
 - **No blocking.** There are no threads in the browser build and the main
   thread must stay responsive; file access is callback-based (`af/platform.hh`).
-- **Emscripten flags live in `cmake/`** (`AfFlags.cmake`, `AfApplet.cmake`),
-  never in an applet's CMakeLists. Exception mode and SIMD must match across
+- **Emscripten flags live in the framework** (`cmake/AfFlags.cmake`,
+  `cmake/AfApplet.cmake`; the GLFW port in `app/CMakeLists.txt`), never in
+  an applet's CMakeLists. Exception mode and SIMD must match across
   all translation units.
 - **Scripting goes through commands** (`af/commands.hh`). Do not export extra
   C functions; register a command and every language gets it.

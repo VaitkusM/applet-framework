@@ -401,3 +401,8 @@ AF_DIST=$PWD/build/web/dist/hello julia --project=script/julia/AppletBridge -e '
 # (once: cd tools && npm install)
 node tools/test-web.mjs build/web/dist/hello [bridge] [python] [embed]
 ```
+
+These three are run by hand: the continuous integration runs the unit tests
+and starts the applet's page, but neither the clients' tests nor
+`test-web.mjs`. The clients' tests skip themselves if the applet has not been
+built or Chrome is not found.

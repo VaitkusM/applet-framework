@@ -23,4 +23,5 @@ curvature formulas and the colour map follow geo-framework by Peter Salvi.
 | [Pyodide](https://pyodide.org) | 314.0.8 | Python in the browser; loaded from the jsDelivr CDN at run time, not bundled | MPL-2.0 |
 | [websockets](https://github.com/python-websockets/websockets) | ≥ 15 | bridge server of the Python package | BSD-3-Clause |
 | [numpy](https://numpy.org) | ≥ 1.21 | arrays in the Python package | BSD-3-Clause |
+| [puppeteer-core](https://pptr.dev) | 24 | drives headless Chrome in the browser tests (`tools/`); not part of applets | Apache-2.0 |
 | [HTTP.jl](https://github.com/JuliaWeb/HTTP.jl), [JSON.jl](https://github.com/JuliaIO/JSON.jl) | 2, 1 | bridge server of the Julia package | MIT |

@@ -80,7 +80,7 @@ macro(af_gui_deps)
 
   # --- GLFW: window and input -------------------------------------------------
   # In the browser GLFW comes from Emscripten's `contrib.glfw3` port (see
-  # AfApplet.cmake); on desktop it is built from source.
+  # app/CMakeLists.txt); on desktop it is built from source.
   if(NOT EMSCRIPTEN AND NOT TARGET glfw)
     set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
     set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)

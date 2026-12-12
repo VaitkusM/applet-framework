@@ -45,7 +45,13 @@ copies extra static files next to `index.html`.
 class MyApplet : public af::App {
   // Once, when the window and the graphics context exist.
   void setup() override {
-    if (auto file = af::platform::readData(AF_DATA_DIR, "model.obj")) onFile(*file);
+    // onFile() throws for a file it cannot show; no hook but onFile itself
+    // may let that out, so setup() reports it instead.
+    try {
+      if (auto file = af::platform::readData(AF_DATA_DIR, "model.obj")) onFile(*file);
+    } catch (const af::Error& error) {
+      status(error.what());
+    }
   }
 
   // Every frame: the user interface, written with Dear ImGui.
@@ -88,7 +94,8 @@ What the base class gives you:
 | `requestRedraw()` | needed only when you change something outside the hooks |
 
 Hooks: `setup()`, `gui()`, `draw(renderer)` for custom drawing, `onKey(key)`,
-`onFile(file)`, `onEdit(object, handle)` after the user dragged a handle.
+`onFile(file)`, `onEdit(object, handle)` after the user dragged a handle, and
+`sceneStyle()` if the scene is to be drawn with another style than `style`.
 
 ### Scene objects
 
@@ -102,7 +109,10 @@ Hooks: `setup()`, `gui()`, `draw(renderer)` for custom drawing, `onKey(key)`,
 
 Your own kind of content derives from `af::Object` and implements `bounds()`
 and `draw()`; see `PointsObject` in the framework's `app/src/scene.cc` for the
-smallest complete example.
+smallest complete example. To let the user drag points of it, also implement
+`handles()` (where they are) and `moveHandle()` (what moving one does), and
+`handleAxes()` if a point is to be dragged along other directions than the
+coordinate axes — two directions, say, for a point confined to a plane.
 
 ### Numerics
 
@@ -162,8 +172,12 @@ jobs:
 
 and set the repository's Pages source to "GitHub Actions" (Settings → Pages,
 or `gh api -X POST repos/OWNER/my-applet/pages -f build_type=workflow`). Each
-push to `main` then tests the applet, builds it for the browser and publishes
-it at `https://OWNER.github.io/my-applet/`.
+push to `main` then builds the applet for the desktop and for the browser,
+checks that its page starts, and publishes it at
+`https://OWNER.github.io/my-applet/`. (Tests of your own run there too if the
+project registers them with `enable_testing()` and `add_test()`.) The inputs
+`framework` (where the framework's checkout is, default
+`extern/applet-framework`) and `deploy` (default true) are optional.
 
 To show it inside another web page, see [Embedding](embedding.md).
 

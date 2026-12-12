@@ -32,7 +32,9 @@ std::vector<std::array<Index, 2>> uniqueEdges(const TriMesh& mesh) {
   // A closed surface has 1.5 edges per triangle; open ones a few more.
   edges.reserve(mesh.triangles.size() * 3 / 2 + mesh.points.size() / 8);
   detail::forEachEdge(mesh, [&](std::span<const detail::HalfEdge> sides) {
-    edges.push_back({sides.front().lo(), sides.front().hi()});
+    // (A triangle with a repeated vertex has a "side" from that vertex to
+    // itself, which is no edge.)
+    if (sides.front().lo() != sides.front().hi()) edges.push_back({sides.front().lo(), sides.front().hi()});
   });
   return edges;
 }

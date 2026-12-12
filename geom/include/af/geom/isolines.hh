@@ -26,9 +26,11 @@ struct EdgePoint {
 /// only if it asks for one level at a time).
 ///
 /// A vertex whose value equals a level exactly counts as lying above it, so
-/// no line is produced twice; a level equal to the minimum of the field gives
-/// no line, one equal to its maximum the line through the vertices attaining it.  Triangles with a non-finite value at a corner are
-/// skipped, as are non-finite levels.  O(triangles * levels).
+/// a line through vertices is found from one side only.  A level equal to
+/// the minimum of the field gives no line, one equal to its maximum the line
+/// through the vertices attaining it — twice where that line is an edge with
+/// a triangle on either side (a ridge).  Triangles with a non-finite value
+/// at a corner are skipped, as are non-finite levels.  O(triangles * levels).
 ///
 /// Throws af::Error if a triangle refers to a vertex without a value.
 std::vector<EdgePoint> isolines(std::span<const std::array<Index, 3>> triangles,

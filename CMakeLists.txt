@@ -6,7 +6,7 @@
 #
 # Use it from an applet repository with
 #   add_subdirectory(extern/applet-framework)
-#   af_add_applet(my-applet SOURCES src/main.cpp)
+#   af_add_applet(my-applet SOURCES src/main.cc)
 # See docs/creating-an-applet.md.
 
 cmake_minimum_required(VERSION 3.24)

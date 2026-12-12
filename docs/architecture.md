@@ -73,7 +73,7 @@ and modified anywhere, at any time.
 
 ## Rendering
 
-Three shader programs (`app/src/shaders.hh`):
+What is drawn, and with which shader programs (`app/src/shaders.hh`):
 
 - **Surfaces**: lighting, the colour maps, iso-lines, slicing stripes,
   isophote rings and the environment map are all computed per fragment from
@@ -125,8 +125,8 @@ applet is therefore available in all of these at once. See
 - `cmake/AfDeps.cmake` — pinned downloads of the dependencies, wrapped in
   small targets. A consumer may predefine a target (for example
   `Eigen3::Eigen`) to substitute its own copy.
-- `cmake/AfApplet.cmake` — `af_add_applet()`, which holds every Emscripten
-  link setting and assembles the `dist/` directory, and `af_embed_asset()`,
+- `cmake/AfApplet.cmake` — `af_add_applet()`, which holds the Emscripten
+  link settings of an applet and assembles the `dist/` directory, and `af_embed_asset()`,
   which compiles a binary file into a library.
 - `cmake/AfShell.cmake` — writes an applet's `index.html` after every link,
   stamped with a hash of the files it loads. The page requests all of them
