@@ -3,7 +3,7 @@
 #
 #   jobs:
 #     pages:
-#       uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.5.5   # the release the submodule is at
+#       uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.5.6   # the release the submodule is at
 #       with:
 #         applet: my-applet          # the af_add_applet() target name
 #       permissions: { contents: read, pages: write, id-token: write }
@@ -23,6 +23,103 @@ on:
         default: extern/applet-framework
         type: string
       deploy:
+        description: Publish to GitHub Pages (otherwise only build and test).
+        default: true
+        type: boolean
+
+# The desktop and the browser build run side by side, and both compile through
+# ccache, whose cache travels from run to run: a commit recompiles the files
+# it changes, not the libraries around them.
+env:
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 500M
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    env:
+      # (The compiler is the runner's: told apart by its contents.)
+      CCACHE_COMPILERCHECK: content
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true        # one level: the framework fetches its own dependencies
+      - name: Install build tools
+        # The package mirrors of the runners fail now and then: try three times.
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update &&
+              sudo apt-get install -y ninja-build ccache xorg-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev &&
+              exit 0
+            echo "Attempt $attempt failed; retrying in 20 s"
+            sleep 20
+          done
+          exit 1
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          # Never found, so that every run saves what it compiled; the newest
+          # cache of an earlier run is what is restored.
+          key: ccache-native-${{ github.run_id }}
+          restore-keys: ccache-native-
+      - name: Native build and tests
+        run: |
+          cmake --preset native
+          cmake --build --preset native
+          ccache --show-stats
+          ctest --preset native
+
+  web:
+    runs-on: ubuntu-latest
+    env:
+      EM_COMPILER_WRAPPER: ccache   # Emscripten's own way of compiling through a cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Install build tools
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y ninja-build ccache && exit 0
+            echo "Attempt $attempt failed; retrying in 20 s"
+            sleep 20
+          done
+          exit 1
+      - name: Install Emscripten
+        run: |
+          ${{ inputs.framework }}/tools/setup-emsdk.sh "$HOME/emsdk"
+          echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"
+          # The compiler is installed anew in every run: told apart by its version.
+          version="$(tr -d '[:space:]' < ${{ inputs.framework }}/emsdk-version.txt)"
+          echo "CCACHE_COMPILERCHECK=string:emscripten-$version" >> "$GITHUB_ENV"
+          echo "EMSDK_VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-web-${{ env.EMSDK_VERSION }}-${{ github.run_id }}
+          restore-keys: ccache-web-${{ env.EMSDK_VERSION }}-
+      - name: Browser build and tests
+        run: |
+          source "$EMSDK/emsdk_env.sh"
+          cmake --preset web
+          cmake --build --preset web
+          ccache --show-stats
+          ctest --preset web
+      - name: Browser smoke test
+        # Start the applet in headless Chrome; fails on any page error.
+        run: |
+          source "$EMSDK/emsdk_env.sh"
+          (cd ${{ inputs.framework }}/tools && npm ci --silent)
+          node ${{ inputs.framework }}/tools/drive.mjs build/web/dist/${{ inputs.applet }} \
+            --eval "return Object.keys(af.call('help').result).length"
+      - uses: actions/upload-pages-artifact@v3
+        if: inputs.deploy
+        with:
+          path: build/web/dist/${{ inputs.applet }}
+
+  deploy:
         description: Publish to GitHub Pages (otherwise only build and test).
         default: true
         type: boolean
@@ -74,7 +171,7 @@ jobs:
 
   deploy:
     if: inputs.deploy && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    needs: build
+    needs: [native, web]
     runs-on: ubuntu-latest
     permissions:
       pages: write
