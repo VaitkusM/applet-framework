@@ -31,7 +31,6 @@ on:
 # ccache, whose cache travels from run to run: a commit recompiles the files
 # it changes, not the libraries around them.
 env:
-  CCACHE_DIR: ${{ github.workspace }}/.ccache
   CCACHE_MAXSIZE: 500M
 
 jobs:
@@ -49,6 +48,7 @@ jobs:
       - name: Install build tools
         # The package mirrors of the runners fail now and then: try three times.
         run: |
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
           for attempt in 1 2 3; do
             sudo apt-get update &&
               sudo apt-get install -y ninja-build ccache xorg-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev &&
@@ -81,6 +81,7 @@ jobs:
           submodules: true
       - name: Install build tools
         run: |
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
           for attempt in 1 2 3; do
             sudo apt-get update && sudo apt-get install -y ninja-build ccache && exit 0
             echo "Attempt $attempt failed; retrying in 20 s"
@@ -106,56 +107,6 @@ jobs:
           cmake --preset web
           cmake --build --preset web
           ccache --show-stats
-          ctest --preset web
-      - name: Browser smoke test
-        # Start the applet in headless Chrome; fails on any page error.
-        run: |
-          source "$EMSDK/emsdk_env.sh"
-          (cd ${{ inputs.framework }}/tools && npm ci --silent)
-          node ${{ inputs.framework }}/tools/drive.mjs build/web/dist/${{ inputs.applet }} \
-            --eval "return Object.keys(af.call('help').result).length"
-      - uses: actions/upload-pages-artifact@v3
-        if: inputs.deploy
-        with:
-          path: build/web/dist/${{ inputs.applet }}
-
-  deploy:
-        description: Publish to GitHub Pages (otherwise only build and test).
-        default: true
-        type: boolean
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true        # one level: the framework fetches its own dependencies
-      - name: Install build tools
-        # The package mirrors of the runners fail now and then: try three times.
-        run: |
-          for attempt in 1 2 3; do
-            sudo apt-get update &&
-              sudo apt-get install -y ninja-build xorg-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev &&
-              exit 0
-            echo "Attempt $attempt failed; retrying in 20 s"
-            sleep 20
-          done
-          exit 1
-      - name: Native build and tests
-        run: |
-          cmake --preset native
-          cmake --build --preset native
-          ctest --preset native
-      - name: Install Emscripten
-        run: |
-          ${{ inputs.framework }}/tools/setup-emsdk.sh "$HOME/emsdk"
-          echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"
-      - name: Browser build and tests
-        run: |
-          source "$EMSDK/emsdk_env.sh"
-          cmake --preset web
-          cmake --build --preset web
           ctest --preset web
       - name: Browser smoke test
         # Start the applet in headless Chrome; fails on any page error.
