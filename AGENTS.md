@@ -54,7 +54,9 @@ any script command (`af.call('help').result` lists them).
   C functions; register a command and every language gets it.
 - **`af_geom` stays graphics-free** and every public function there has a test.
 - Exceptions: parsers throw `af::Error`; `App` hooks other than `onFile` must
-  not let exceptions escape (Dear ImGui would be left mid-frame).
+  not let exceptions escape. (If one does, the frame is abandoned and the
+  applet shows "Internal error: ..." — a safety net, not a way to report
+  errors: use `status()`.)
 - **No frame inside a frame.** `renderFrame()` and `screenshot()` are for code
   between frames (script commands); from a hook — a menu item, a button — use
   `capture()`, which delivers the picture when the frame is complete.

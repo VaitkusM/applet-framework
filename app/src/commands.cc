@@ -23,6 +23,8 @@ std::size_t elementCount(const std::vector<std::size_t>& shape, std::size_t limi
     if (n != 0 && count > limit / n) throw Error("array is larger than its data");
     count *= n;
   }
+  // (An array without dimensions holds one element, which must be there too.)
+  if (count > limit) throw Error("array is larger than its data");
   return count;
 }
 
@@ -66,6 +68,9 @@ Arrays::Arrays(const Json& descriptors, std::span<const std::byte> payload) {
     // No array can hold more elements than the bytes that are left.
     const std::size_t available = offset <= payload.size() ? payload.size() - offset : 0;
     const std::size_t size = item * elementCount(e.shape, available / item);
+    // (An empty array may be described beyond the end of the data, where
+    // there is nothing to point at.)
+    if (offset > payload.size()) throw Error("array is larger than its data");
     e.bytes.assign(payload.begin() + std::ptrdiff_t(offset), payload.begin() + std::ptrdiff_t(offset + size));
     offset += padded(size);
     entries_.insert_or_assign(d.at("name").get<std::string>(), std::move(e));

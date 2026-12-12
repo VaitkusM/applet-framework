@@ -56,6 +56,16 @@ TEST_CASE("malformed array descriptions are rejected") {
   CHECK_THROWS_AS(Arrays(Json::parse(R"([{"name":"a","dtype":"x9","shape":[1]}])"), payload), af::Error);  // bad dtype
 }
 
+TEST_CASE("an array without dimensions holds one element, which must be in the data") {
+  const std::vector<std::byte> none, one(8);
+  CHECK_THROWS_AS(Arrays(Json::parse(R"([{"name":"a","dtype":"f8","shape":[]}])"), none), af::Error);
+  CHECK_NOTHROW(Arrays(Json::parse(R"([{"name":"a","dtype":"f8","shape":[]}])"), one));
+  // ... and not beyond it either: the second array starts where the data ends.
+  CHECK_THROWS_AS(Arrays(Json::parse(R"([{"name":"a","dtype":"f8","shape":[1]},{"name":"b","dtype":"f8","shape":[]}])"), one),
+                  af::Error);
+  CHECK_NOTHROW(Arrays(Json::parse(R"([{"name":"a","dtype":"f8","shape":[1]},{"name":"b","dtype":"f8","shape":[0]}])"), one));
+}
+
 TEST_CASE("oversized and misshapen arrays are rejected") {
   const std::vector<std::byte> none;
   // A shape whose byte size wraps around to 0 in 32-bit arithmetic.

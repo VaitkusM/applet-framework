@@ -122,9 +122,16 @@ void App::registerCommands() {
   // queries are not, so that polling an idle applet leaves it idle.
   const auto add = [&](const char* name, const char* help, Command command) {
     c.add(name, help, [this, command = std::move(command)](const Json& args, const Arrays& arrays) {
-      Reply reply = command(args, arrays);
-      requestRedraw();
-      return reply;
+      // A frame follows a failure as well: the command may have got as far
+      // as changing something.
+      try {
+        Reply reply = command(args, arrays);
+        requestRedraw();
+        return reply;
+      } catch (...) {
+        requestRedraw();
+        throw;
+      }
     });
   };
   const auto query = [&](const char* name, const char* help, Command command) {
@@ -170,7 +177,8 @@ void App::registerCommands() {
   query("object.handles", "Get the draggable points of object {name} as currently offered; returns array points (N x 3).",
       [this](const Json& args, const Arrays&) {
         Reply reply;
-        reply.arrays.addPoints("points", findObject<Object>(scene, args)->handles(style));
+        // (Of the style the scene is drawn with, as object.moveHandle counts them.)
+        reply.arrays.addPoints("points", findObject<Object>(scene, args)->handles(sceneStyle()));
         return reply;
       });
   add("object.moveHandle", "Move handle {index} of object {name} to {position}.",
@@ -227,19 +235,24 @@ void App::registerCommands() {
         const bool segments = arrays.has("segments");
         const std::vector<Vec3> points = arrays.points(segments ? "segments" : "points");
         const std::optional<Vec3> color = args.contains("color") ? std::optional(toVec3(args["color"])) : std::nullopt;
+        const std::optional<float> width =
+            args.contains("width") ? std::optional(args["width"].get<float>()) : std::nullopt;
+        const bool closed = args.value("closed", false);
         const auto lines = replaceObject<LinesObject>(scene, args);
         if (color) lines->color = *color;
-        lines->width = args.value("width", lines->width);
+        if (width) lines->width = *width;
         if (segments) lines->addSegments(points);
-        else lines->addPolyline(points, args.value("closed", false));
+        else lines->addPolyline(points, closed);
         return Reply{};
       });
   add("points.set", "Add or replace points {name, color?, size?}; array: points (N x 3).",
       [this](const Json& args, const Arrays& arrays) {
+        // Read everything first: a bad request must not replace the object.
         const std::optional<Vec3> color = args.contains("color") ? std::optional(toVec3(args["color"])) : std::nullopt;
+        const std::optional<float> size = args.contains("size") ? std::optional(args["size"].get<float>()) : std::nullopt;
         const auto points = replaceObject<PointsObject>(scene, args, arrays.points("points"));
         if (color) points->color = *color;
-        points->size = args.value("size", points->size);
+        if (size) points->size = *size;
         return Reply{};
       });
   add("file.load", "Load a file as if it had been dropped: {name}; array: data (bytes).",

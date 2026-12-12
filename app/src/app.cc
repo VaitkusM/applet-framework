@@ -209,6 +209,25 @@ void App::Impl::drawFrame(App& app) {
   ImGui_ImplGlfw_NewFrame();
   ImGui::NewFrame();
   inFrame = true;
+  // If a hook or a draw callback throws (a script command that draws a frame
+  // reports that to its script), the frame is abandoned in a state from
+  // which the next one can start: Dear ImGui's frame closed — it recovers
+  // the windows left open — and nothing kept of the views reserved so far.
+  struct Abandon {
+    Impl& impl;
+    bool rendered = false;  // ImGui::Render() has closed the frame
+    ~Abandon() {
+      if (!impl.inFrame) return;  // the frame was completed
+      if (!rendered) {
+        ImGuiIO& io = ImGui::GetIO();
+        const bool asserts = std::exchange(io.ConfigErrorRecoveryEnableAssert, false);
+        ImGui::EndFrame();
+        io.ConfigErrorRecoveryEnableAssert = asserts;
+      }
+      impl.subViews.clear();
+      impl.inFrame = false;
+    }
+  } abandon{*this};
 
   // The main view takes what the menu bar and the sidebar left over in the
   // previous frame (their sizes are only known once they have been built).
@@ -247,6 +266,7 @@ void App::Impl::drawFrame(App& app) {
     ImGui::GetBackgroundDrawList()->AddText(at, IM_COL32(255, 255, 255, 230), statusText.c_str());
   }
   ImGui::Render();
+  abandon.rendered = true;
 
   // Scene first, the interface on top of it.
   int width = 0, height = 0;
@@ -339,7 +359,16 @@ void App::frame() {
   if (!isActive()) return;
   s.redraw = false;
   if (glfwGetTime() >= s.wakeAt) s.wakeAt = kNever;
-  renderFrame();
+  // Hooks must not throw (see app.hh); if one does all the same, the frame is
+  // given up and the applet lives on to say so, instead of ending with an
+  // exception nobody catches.
+  try {
+    renderFrame();
+  } catch (const std::exception& e) {
+    const std::string message = std::string("Internal error: ") + e.what();
+    if (message != s.statusText) std::fprintf(stderr, "%s\n", message.c_str());
+    status(message);
+  }
 }
 
 int App::run(int argc, char** argv) {
