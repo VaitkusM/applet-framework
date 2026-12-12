@@ -216,6 +216,8 @@ export async function startApplet(name, version = '') {
     return applet;
   } catch (error) {
     if (message) message.textContent = `This applet could not start.\n${error.message ?? error}`;
+    // A page that embeds this one is waiting for 'ready' (see web/embed.js).
+    if (parent !== window) parent.postMessage({ af: 'failed', error: String(error.message ?? error) }, '*');
     throw error;
   }
 }

@@ -46,14 +46,14 @@ export class AppletFrame {
     poster.className = 'af-poster';
     poster.title = 'Load the interactive demo';
     if (element.dataset.poster) poster.style.backgroundImage = `url("${encodeURI(element.dataset.poster)}")`;
-    poster.onclick = () => this.load();
+    poster.onclick = () => this.load().catch(() => {});  // (the page of the applet says why, if it cannot start)
     element.replaceChildren(poster);
 
     if (element.hasAttribute('data-autoload')) {
       const observer = new IntersectionObserver((entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
           observer.disconnect();
-          this.load();
+          this.load().catch(() => {});  // the applet's own page says why it could not start
         }
       });
       observer.observe(element);
@@ -61,9 +61,10 @@ export class AppletFrame {
   }
 
   // Replace the poster by the applet.  Returns a promise that resolves (to
-  // this object) when the applet is running; safe to call more than once.
+  // this object) when the applet is running, and is rejected if the applet
+  // reports that it could not start; safe to call more than once.
   load() {
-    this.loaded ??= new Promise((resolve) => {
+    this.loaded ??= new Promise((resolve, reject) => {
       const iframe = document.createElement('iframe');
       iframe.src = this.element.dataset.src;
       iframe.allow = 'fullscreen; clipboard-read; clipboard-write';
@@ -73,6 +74,7 @@ export class AppletFrame {
         if (event.source !== iframe.contentWindow || !event.data) return;
         const message = event.data;
         if (message.af === 'ready') resolve(this);
+        if (message.af === 'failed') reject(new Error(`The applet could not start: ${message.error}`));
         if (message.af !== 'reply' || !this.pending.has(message.id)) return;
         const { resolve: done, reject } = this.pending.get(message.id);
         this.pending.delete(message.id);

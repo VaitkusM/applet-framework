@@ -30,6 +30,18 @@ double distanceToSegment(const Vec2& p, const Vec2& a, const Vec2& b) {
   return (p - (a + t * ab)).norm();
 }
 
+// The directions a handle is dragged along, as the editor uses them: at most
+// three unit vectors (what an object gives is normalized; what has no
+// direction is left out).
+std::vector<Vec3> axesOf(const Object& object, std::size_t handle) {
+  std::vector<Vec3> axes;
+  for (const Vec3& axis : object.handleAxes(handle)) {
+    const double length = axis.norm();
+    if (axes.size() < 3 && std::isfinite(length) && length > 0) axes.push_back(axis / length);
+  }
+  return axes;
+}
+
 }  // namespace
 
 std::optional<Vec3> HandleEditor::selectedPosition(const Style& style) const {
@@ -82,8 +94,7 @@ HandleEditor::Result HandleEditor::update(Scene& scene, const View& view, const 
                        std::find(scene.objects.begin(), scene.objects.end(), object) != scene.objects.end();
     if (alive) {
       position_ = handles[handle_];
-      axes_ = object->handleAxes(handle_);
-      if (axes_.size() > 3) axes_.resize(3);
+      axes_ = axesOf(*object, handle_);
     } else {
       clear();
       object.reset();
@@ -158,8 +169,7 @@ HandleEditor::Result HandleEditor::update(Scene& scene, const View& view, const 
     object_ = bestObject;
     handle_ = bestHandle;
     position_ = bestObject->handles(style)[bestHandle];
-    axes_ = bestObject->handleAxes(bestHandle);
-    if (axes_.size() > 3) axes_.resize(3);
+    axes_ = axesOf(*bestObject, bestHandle);
     result.captured = true;
   } else {
     clear();  // clicked empty space; the click is free for the camera

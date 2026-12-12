@@ -98,13 +98,15 @@ object for that:
   and rejects with an `Error` if the command fails. It loads the applet first
   if it is still a poster, and waits until it has started.
 - `afApplet.load()` loads the applet without calling anything; its promise
-  resolves when the applet runs.
+  resolves when the applet runs, and is rejected if the applet reports that
+  it could not start (no WebGL 2, a file that failed to load).
 - `afApplet.iframe` is the frame element once loaded.
 - Arrays are typed arrays, optionally with a `shape` property, exactly as for
   `af.call` on the applet's own page; they are copied between the pages.
 
 Without `embed.js` the same is available as plain messages: the applet's page
-posts `{ af: 'ready' }` to its parent when it has started, and answers
+posts `{ af: 'ready' }` to its parent when it has started (or
+`{ af: 'failed', error }` if it could not), and answers
 
 ```js
 frame.contentWindow.postMessage({ af: 'call', id: 1, name: 'style.set', args: { wireframe: true } }, '*');

@@ -75,19 +75,26 @@ function(af_add_applet name)
     VERBATIM)
   set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS
     "${AF_WEB_DIR}/shell.html" "${AF_ROOT}/cmake/AfShell.cmake")
+  # The files copied beside it are part of what the version stands for: a
+  # change in any of them must lead to a new stamp, i.e. to that step being
+  # run again, so the link depends on them too.
   foreach(file af.js embed.js bridge.js pyodide-host.js)
     configure_file("${AF_WEB_DIR}/${file}" "${dist}/${file}" COPYONLY)
+    set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${AF_WEB_DIR}/${file}")
   endforeach()
   # The Python client package, for the in-browser console (web/pyodide-host.js).
   file(GLOB python_files CONFIGURE_DEPENDS "${AF_ROOT}/script/python/appletfw/*.py")
   foreach(file ${python_files})
     get_filename_component(file_name "${file}" NAME)
     configure_file("${file}" "${dist}/py/appletfw/${file_name}" COPYONLY)
+    set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${file}")
   endforeach()
   # The applet's own extra pages, images, ...
   foreach(file ${ARG_FILES})
     get_filename_component(file_name "${file}" NAME)
+    get_filename_component(file_path "${file}" ABSOLUTE)
     configure_file("${file}" "${dist}/${file_name}" COPYONLY)
+    set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${file_path}")
   endforeach()
 endfunction()
 
