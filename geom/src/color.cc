@@ -21,6 +21,9 @@ Vec3 hsvToRgb(double hueDegrees, double s, double v) {
 }
 
 Vec3 curvatureColor(double value, Range range) {
+  // Zero is green whatever the range: also if the range is {0, 0}, as it is
+  // for a field that vanishes everywhere (a flat surface).
+  if (value == 0) return hsvToRgb(120, 1, 1);
   // Position of the value between 0 and the end of its side of the range.
   const double end = value < 0 ? range.min : range.max;
   const double a = end != 0 ? std::clamp(value / end, 0.0, 1.0) : 1.0;

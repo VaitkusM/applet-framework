@@ -75,6 +75,7 @@ vec3 hue(float h) {
 
 // Diverging map of the reference viewer: green at 0, red at max, blue at min.
 vec3 curvatureColor(float d) {
+  if (d == 0.0) return hue(120.0);  // also for the range {0, 0} of a field that vanishes everywhere
   if (d < 0.0) {
     float a = uRange.x != 0.0 ? clamp(d / uRange.x, 0.0, 1.0) : 1.0;
     return hue(120.0 + 120.0 * a);

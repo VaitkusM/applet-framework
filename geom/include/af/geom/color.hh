@@ -13,7 +13,8 @@ Vec3 hsvToRgb(double hueDegrees, double s, double v);
 /// is blue at range.min, green at 0 and red at range.max, linear in the hue on
 /// each side of 0. `range` must satisfy min <= 0 <= max (see symmetricRange());
 /// values outside it are clamped, and a side of zero width takes its end
-/// colour. `value` must not be NaN.
+/// colour — except that 0 itself is always green, so that a field that is 0
+/// everywhere (range {0, 0}) is green. `value` must not be NaN.
 Vec3 curvatureColor(double value, Range range);
 
 }  // namespace af

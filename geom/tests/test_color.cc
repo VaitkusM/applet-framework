@@ -30,6 +30,13 @@ TEST_CASE("curvatureColor runs from blue over green to red") {
   CHECK(near(curvatureColor(2, range), {1, 1, 0}));   // halfway to max: yellow
 }
 
+TEST_CASE("curvatureColor: zero is green, also in a range without width") {
+  CHECK(near(curvatureColor(0, {0, 0}), {0, 1, 0}));  // a field that vanishes everywhere
+  CHECK(near(curvatureColor(0, {0, 4}), {0, 1, 0}));
+  CHECK(near(curvatureColor(0, {-2, 0}), {0, 1, 0}));
+  CHECK(near(curvatureColor(-0.0, {0, 0}), {0, 1, 0}));
+}
+
 TEST_CASE("curvatureColor clamps values outside the range") {
   const Range range{-2, 4};
   CHECK(near(curvatureColor(-100, range), {0, 0, 1}));
