@@ -158,6 +158,13 @@ cmake --preset web && cmake --build --preset web
 python3 -m http.server -d build/web/dist/my-applet
 ```
 
+Builds are incremental. To make builds from scratch quick as well (a fresh
+build directory, a changed option), compile through
+[ccache](https://ccache.dev): `export CMAKE_C_COMPILER_LAUNCHER=ccache
+CMAKE_CXX_COMPILER_LAUNCHER=ccache` before configuring the desktop build and
+`export EM_COMPILER_WRAPPER=ccache` before building for the browser. The
+workflow below does the same, and keeps the cache from run to run.
+
 ## 4. Publish on GitHub Pages
 
 Add `.github/workflows/pages.yml`:
