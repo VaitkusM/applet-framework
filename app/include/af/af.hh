@@ -7,6 +7,7 @@
 #include <af/geom/geom.hh>
 #include <af/panels.hh>
 #include <af/platform.hh>
+#include <af/recent.hh>
 #include <af/renderer.hh>
 #include <af/scene.hh>
 #include <af/style.hh>

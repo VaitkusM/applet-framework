@@ -1,6 +1,7 @@
 // The platform layer, as far as it can be tested without a window: data that
 // outlives the session.
 #include <af/platform.hh>
+#include <af/recent.hh>
 
 #include <doctest.h>
 
@@ -42,5 +43,61 @@ TEST_CASE("remembered data comes back, byte for byte, until it is forgotten") {
     platform::forget(key);
   }
   CHECK_FALSE(platform::remember(std::string(65, 'k'), "x"));
+  std::filesystem::remove_all(directory);
+}
+
+TEST_CASE("recent files: most recent first, once each, eight at most, kept between sessions") {
+  const std::filesystem::path directory = std::filesystem::temp_directory_path() / "af-test-config";
+  std::filesystem::remove_all(directory);
+  setenv("XDG_CONFIG_HOME", directory.string().c_str(), 1);
+  const bool storage = platform::remember("probe", "x");  // (none under node)
+  platform::forget("probe");
+
+  af::RecentFiles recent;
+  recent.restore();
+  CHECK(recent.entries().empty());
+  recent.add({"a.obj", "contents of a"}, false);
+  recent.add({"sample.obj", "ignored"}, true);
+  recent.add({"b.obj", std::string("\0\n\xff", 3)}, false);
+  REQUIRE(recent.entries().size() == 3);
+  CHECK(recent.entries()[0].name == "b.obj");
+  CHECK(recent.entries()[1].sample);
+  CHECK(recent.entries()[1].data.empty());  // the applet has it
+  // Again: to the top, not twice.  A file and a sample of one name are two things.
+  recent.add({"a.obj", "new contents of a"}, false);
+  recent.add({"a.obj", ""}, true);
+  REQUIRE(recent.entries().size() == 4);
+  CHECK(recent.entries()[0].sample);
+  CHECK(recent.entries()[1].data == "new contents of a");
+
+  // A file too large for the storage is listed for the session only.
+  recent.add({"large.obj", std::string(af::RecentFiles::kMaxStoredFile + 1, 'x')}, false);
+  CHECK(recent.entries()[0].name == "large.obj");
+
+  af::RecentFiles next;  // another session
+  next.restore();
+  if (storage) {
+    REQUIRE(next.entries().size() == 4);
+    CHECK(next.entries()[0].name == "a.obj");
+    CHECK(next.entries()[0].sample);
+    CHECK(next.entries()[1].data == "new contents of a");
+    CHECK(next.entries()[2].data == std::string("\0\n\xff", 3));
+    CHECK(next.entries()[3].name == "sample.obj");
+  } else {
+    CHECK(next.entries().empty());
+  }
+
+  for (int i = 0; i < 12; ++i) recent.add({"f" + std::to_string(i) + ".obj", "x"}, false);
+  REQUIRE(recent.entries().size() == af::RecentFiles::kMaxEntries);
+  CHECK(recent.entries().front().name == "f11.obj");
+  CHECK(recent.entries().back().name == "f4.obj");
+  next.restore();
+  if (storage) CHECK(next.entries().size() == af::RecentFiles::kMaxEntries);
+
+  recent.clear();
+  CHECK(recent.entries().empty());
+  next.restore();
+  CHECK(next.entries().empty());
+  if (storage) CHECK_FALSE(platform::recall("recent.0").has_value());
   std::filesystem::remove_all(directory);
 }
