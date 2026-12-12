@@ -90,7 +90,9 @@ What the base class gives you:
 | `beginSidebar()` / `endSidebar()` | a panel docked to the left for the controls |
 | `viewWidget(view, background, draw)` | a second view inside any ImGui window |
 | `status(message)` | a short message at the bottom of the view |
-| `capture(done)` | a picture of the window, delivered as PNG when the frame is complete |
+| `capture(done)`, `capture(done, region)` | a picture of the window, or of a rectangle of it, delivered as PNG when the frame is complete |
+| `view.flat`, `editor.direct` | a 2D applet: a view of a plane (the mouse pans and zooms at the pointer, and never turns the camera) whose handles are dragged directly, like the points of a drawing — see [2D applets](#2d-applets) |
+| `af::panels::plot(...)` | a plot of functions (polylines over a range) in the sidebar; it returns its rectangle, to draw markers into or to take its picture |
 | `requestRedraw()` | needed only when you change something outside the hooks |
 | `af::platform::remember(key, data)`, `recall(key)`, `forget(key)` | a few small pieces of data that outlive the session (a list of recent files, say): the page's `localStorage` in the browser, a configuration folder on the desktop; they fail quietly where there is no storage |
 | `af::RecentFiles` (`af/recent.hh`) | the list behind a *File > Recent* menu: the last files opened, with their contents, kept between sessions with `remember()` |
@@ -118,6 +120,26 @@ coordinate axes — two directions, say, for a point confined to a plane. The
 selection is kept by the number of the handle: an object that changes which
 handles it offers while one may be selected tells the editor that one's new
 number (`editor.renumber(index)`), or clears the selection (`editor.clear()`).
+
+### 2D applets
+
+A drawing in a plane needs three settings, made once in `setup()`:
+
+```cpp
+view.flat = true;                                    // pan and zoom only
+view.camera.orthographic = true;
+view.camera.lookAlong({0, 0, -1}, {0, 1, 0});        // the xy plane, y up
+editor.direct = true;                                // press a handle and drag it
+style.solidMarkers = false;                          // flat dots and lines
+```
+
+Everything else is as in 3D: objects with `z = 0`, handles, `onEdit()`.
+Things that lie on each other are ordered by their depth bias
+(`LinesObject::depthBias`, `PointsObject::depthBias`, `Renderer::drawLines`):
+the larger, the nearer to the viewer. An object that is edited in the plane
+should keep `z = 0` in its `moveHandle()`.
+[applet-curves](https://github.com/VaitkusM/applet-curves) is a complete
+example, with a switch to 3D and back.
 
 ### Numerics
 
@@ -176,7 +198,7 @@ on:
   workflow_dispatch:
 jobs:
   applet:
-    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.5.6   # the release your submodule is at
+    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.6.0   # the release your submodule is at
     with:
       applet: my-applet
     permissions: { contents: read, pages: write, id-token: write }

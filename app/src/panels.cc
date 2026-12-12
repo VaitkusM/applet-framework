@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <vector>
 
 namespace af::panels {
 
@@ -127,6 +128,46 @@ bool objects(Scene& scene) {
     ImGui::PopID();
   }
   return changed;
+}
+
+Rect plot(const char* id, std::span<const PlotLine> lines, Range x, Range y, ImVec2 size, const Vec3& background) {
+  if (size.x <= 0) size.x = std::max(ImGui::GetContentRegionAvail().x, 1.0f);
+  size.y = std::max(size.y, 1.0f);
+  const ImVec2 origin = ImGui::GetCursorScreenPos();
+  const Rect box{origin.x, origin.y, size.x, size.y};
+  ImGui::InvisibleButton(id, size);
+  ImDrawList* draw = ImGui::GetWindowDrawList();
+  const auto color = [](const Vec3& c) {
+    return ImGui::GetColorU32(ImVec4(float(c.x()), float(c.y()), float(c.z()), 1.0f));
+  };
+  const ImVec2 corner(origin.x + size.x, origin.y + size.y);
+  draw->AddRectFilled(origin, corner, color(background));
+  const double width = x.max - x.min, height = y.max - y.min;
+  if (!(width > 0) || !(height > 0)) return box;
+  draw->PushClipRect(origin, corner, true);
+  std::vector<ImVec2> path;
+  for (const PlotLine& line : lines) {
+    path.clear();
+    const auto flush = [&] {
+      if (path.size() > 1) draw->AddPolyline(path.data(), int(path.size()), color(line.color), ImDrawFlags_None, line.width);
+      path.clear();
+    };
+    for (const Vec2& p : line.points) {
+      // A value that is no number breaks the line there.
+      if (!p.allFinite()) {
+        flush();
+        continue;
+      }
+      // (Far outside the box the coordinates are cut off: the clip rectangle
+      // hides the difference, and the renderer gets no absurd numbers.)
+      const double px = std::clamp((p.x() - x.min) / width, -10.0, 11.0);
+      const double py = std::clamp((p.y() - y.min) / height, -10.0, 11.0);
+      path.emplace_back(origin.x + float(px) * size.x, origin.y + float(1.0 - py) * size.y);
+    }
+    flush();
+  }
+  draw->PopClipRect();
+  return box;
 }
 
 void help(const char* text) {

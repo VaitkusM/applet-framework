@@ -115,6 +115,10 @@ public:
   // at the end of the next frame.  Safe to call from any hook, for example
   // from a menu item:  capture([](std::string png) { platform::saveFile("view.png", png); });
   void capture(std::function<void(std::string png)> done);
+  // The same for a part of the window: `region` in logical pixels (as a
+  // View's rectangle, or the one a panel reports), clipped to the window.
+  // Nothing is delivered for a region that lies outside of it.
+  void capture(std::function<void(std::string png)> done, const Rect& region);
   // Render one frame immediately, regardless of pending events.  Must not be
   // called from a hook (a frame is being built there): throws af::Error.
   void renderFrame();

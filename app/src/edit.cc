@@ -117,8 +117,9 @@ HandleEditor::Result HandleEditor::update(Scene& scene, const View& view, const 
       const Vec3 wanted = origin_ + (p - grabbed_).dot(axis_) * axis_;
       target += (wanted - position_).dot(axis_) * axis_;
     } else {
-      // Follow the cursor at the handle's current depth.
-      target = view.unproject({mouse.x(), mouse.y(), view.project(position_).z()});
+      // Follow the cursor at the handle's current depth (keeping the handle
+      // where it was grabbed, if it was grabbed off its centre).
+      target = view.unproject({mouse.x() + grab_.x(), mouse.y() + grab_.y(), view.project(position_).z()});
     }
     if (target.allFinite() && target != position_) {
       object->moveHandle(handle_, target);
@@ -130,9 +131,28 @@ HandleEditor::Result HandleEditor::update(Scene& scene, const View& view, const 
 
   if (!hovered || !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) return result;
 
+  // Direct manipulation: the handle under the cursor is selected and dragged.
+  if (direct) {
+    std::shared_ptr<Object> hit;
+    std::size_t handle = 0;
+    if (pick(scene, view, style, mouse, hit, handle)) {
+      object_ = hit;
+      handle_ = handle;
+      position_ = hit->handles(style)[handle];
+      axes_.clear();
+      drag_ = Drag::Screen;
+      grab_ = view.project(position_).head<2>() - mouse;
+      result.captured = true;
+    } else {
+      clear();  // empty space: the press is free for the camera
+    }
+    return result;
+  }
+
   // Start a drag of the selected handle.
   if (object && io.KeyCtrl) {
     drag_ = Drag::Screen;
+    grab_ = Vec2::Zero();  // the handle comes to the cursor
     result.captured = true;
     return result;
   }
@@ -148,23 +168,10 @@ HandleEditor::Result HandleEditor::update(Scene& scene, const View& view, const 
     }
   }
 
-  // Select the handle under the cursor: of all handles within the pick radius,
-  // the one closest to the viewer.
+  // Select the handle under the cursor.
   std::shared_ptr<Object> bestObject;
   std::size_t bestHandle = 0;
-  double bestDepth = std::numeric_limits<double>::infinity();
-  for (const auto& candidate : scene.objects) {
-    if (!candidate->visible) continue;
-    const auto handles = candidate->handles(style);
-    for (std::size_t i = 0; i < handles.size(); ++i) {
-      const Vec3 p = view.project(handles[i]);
-      if (p.z() < 0 || p.z() > 1 || p.z() >= bestDepth) continue;
-      if ((p.head<2>() - mouse).squaredNorm() > double(pickRadius) * pickRadius) continue;
-      bestObject = candidate;
-      bestHandle = i;
-      bestDepth = p.z();
-    }
-  }
+  pick(scene, view, style, mouse, bestObject, bestHandle);
   if (bestObject) {
     object_ = bestObject;
     handle_ = bestHandle;
@@ -177,8 +184,27 @@ HandleEditor::Result HandleEditor::update(Scene& scene, const View& view, const 
   return result;
 }
 
+bool HandleEditor::pick(const Scene& scene, const View& view, const Style& style, const Vec2& mouse,
+                        std::shared_ptr<Object>& object, std::size_t& handle) const {
+  object.reset();
+  double bestDepth = std::numeric_limits<double>::infinity();
+  for (const auto& candidate : scene.objects) {
+    if (!candidate->visible) continue;
+    const auto handles = candidate->handles(style);
+    for (std::size_t i = 0; i < handles.size(); ++i) {
+      const Vec3 p = view.project(handles[i]);
+      if (p.z() < 0 || p.z() > 1 || p.z() >= bestDepth) continue;
+      if ((p.head<2>() - mouse).squaredNorm() > double(pickRadius) * pickRadius) continue;
+      object = candidate;
+      handle = i;
+      bestDepth = p.z();
+    }
+  }
+  return object != nullptr;
+}
+
 void HandleEditor::draw(Renderer& renderer, const View& view) {
-  if (object_.expired()) return;
+  if (object_.expired() || direct) return;  // (direct manipulation has no arrows)
   const double length = arrowLength(view);
   // Red, green, blue for the first, second and third axis.
   for (std::size_t axis = 0; axis < axes_.size(); ++axis)

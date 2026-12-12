@@ -9,6 +9,12 @@
 //     clears the selection.
 // With `clickSelects` set (useful on touch screens) a plain click or drag acts
 // like its Shift variant.
+//
+// With `direct` set the handles are moved like the points of a drawing:
+// pressing the left button on a handle selects it and drags it at once,
+// parallel to the screen, with no modifier key and no arrows.  That is the
+// way to edit in a view of a plane (View::flat), where "parallel to the
+// screen" is "in the plane".
 #pragma once
 
 #include <af/scene.hh>
@@ -22,6 +28,7 @@ namespace af {
 class HandleEditor {
 public:
   bool clickSelects = false;
+  bool direct = false;
   float pickRadius = 8.0f;  // in pixels
 
   // What update() did this frame.
@@ -51,6 +58,10 @@ public:
 
 private:
   enum class Drag { None, Axis, Screen };
+  // The handle under `mouse`: of all within the pick radius, the one closest
+  // to the viewer.  False if there is none.
+  bool pick(const Scene& scene, const View& view, const Style& style, const Vec2& mouse,
+            std::shared_ptr<Object>& object, std::size_t& handle) const;
 
   double arrowLength(const View& view) const;
   int pickAxis(const View& view, const Vec2& mouse) const;
@@ -65,6 +76,7 @@ private:
   Vec3 axis_ = Vec3::UnitX();     // Drag::Axis: the direction dragged along (as it was at drag start)
   Vec3 grabbed_ = Vec3::Zero();   // Drag::Axis: point of the axis under the cursor at drag start
   Vec3 origin_ = Vec3::Zero();    // Drag::Axis: handle position at drag start
+  Vec2 grab_ = Vec2::Zero();      // Drag::Screen: from the cursor to the handle, in pixels, at drag start
 };
 
 }  // namespace af

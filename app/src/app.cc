@@ -14,9 +14,11 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <deque>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -68,12 +70,18 @@ struct App::Impl {
 
   bool inFrame = false;  // between NewFrame and the end of drawFrame
   int fitFrames = 0;     // fit the main view in this many coming frames
-  std::vector<std::function<void(std::string)>> captures;  // pictures requested with capture()
+  // Pictures requested with capture(): who gets them, and of which part of
+  // the window (nothing: all of it).
+  struct Capture {
+    std::function<void(std::string)> done;
+    std::optional<Rect> region;
+  };
+  std::vector<Capture> captures;
 
   std::function<void(File)> deliver;  // hands a file to App::onFile, reporting errors
 
   void drawFrame(App& app);
-  std::string readPixels() const;
+  std::string readPixels(const std::optional<Rect>& region = std::nullopt) const;
   static void drawSubView(const ImDrawList*, const ImDrawCmd* command);
 };
 
@@ -106,8 +114,13 @@ void App::fitView() {
   requestRedraw();
 }
 
+void App::capture(std::function<void(std::string)> done, const Rect& region) {
+  impl_->captures.push_back({std::move(done), region});
+  requestRedraw();
+}
+
 void App::capture(std::function<void(std::string)> done) {
-  impl_->captures.push_back(std::move(done));
+  impl_->captures.push_back({std::move(done), std::nullopt});
   requestRedraw();
 }
 
@@ -293,21 +306,42 @@ void App::Impl::drawFrame(App& app) {
 
   // Pictures asked for during the frame, now that it is complete.
   if (!captures.empty()) {
-    const std::string png = readPixels();
-    for (const auto& done : std::exchange(captures, {})) done(png);
+    std::string whole;  // read once for all who want the whole window
+    for (const Capture& capture : std::exchange(captures, {})) {
+      if (capture.region) {
+        if (const std::string png = readPixels(capture.region); !png.empty()) capture.done(png);
+      } else {
+        if (whole.empty()) whole = readPixels();
+        capture.done(whole);
+      }
+    }
   }
 }
 
 // The window's framebuffer as an encoded PNG image.  Must be called after a
 // frame was drawn and before it is presented: afterwards the contents of the
 // back buffer are undefined (and cleared, in a browser).
-std::string App::Impl::readPixels() const {
+std::string App::Impl::readPixels(const std::optional<Rect>& region) const {
   int width = 0, height = 0;
   glfwGetFramebufferSize(window, &width, &height);
   if (width <= 0 || height <= 0) return {};  // minimised window, hidden frame
+  // The part asked for, in framebuffer pixels; GL counts rows from the bottom.
+  int x = 0, y = 0;
+  if (region) {
+    const double scale = framebufferScale;
+    const int left = std::clamp(int(std::lround(region->x * scale)), 0, width);
+    const int right = std::clamp(int(std::lround((region->x + region->w) * scale)), 0, width);
+    const int top = std::clamp(int(std::lround(region->y * scale)), 0, height);
+    const int bottom = std::clamp(int(std::lround((region->y + region->h) * scale)), 0, height);
+    if (right <= left || bottom <= top) return {};
+    x = left;
+    y = height - bottom;
+    width = right - left;
+    height = bottom - top;
+  }
   std::vector<unsigned char> pixels(std::size_t(width) * std::size_t(height) * 4);
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
-  glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+  glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
   // GL rows run bottom-up, PNG rows top-down: write with a negative stride.
   std::string png;

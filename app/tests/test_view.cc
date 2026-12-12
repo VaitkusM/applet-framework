@@ -109,3 +109,34 @@ TEST_CASE("camera orientation helpers") {
   view.camera.orthographic = true;
   CHECK(view.worldPerPixel(camera.target) == doctest::Approx(perspective));
 }
+
+TEST_CASE("zoomAt keeps what is under the pointer there") {
+  af::View view;
+  view.rect = {40, 20, 800, 600};
+  view.flat = true;
+  view.camera.orthographic = true;
+  view.camera.lookAlong({0, 0, -1}, {0, 1, 0});
+  view.camera.target = {3, -2, 0};
+  view.camera.distance = 50;
+  for (bool orthographic : {true, false}) {
+    view.camera.orthographic = orthographic;
+    for (const af::Vec2& pixel : {af::Vec2(40, 20), af::Vec2(440, 320), af::Vec2(700, 95)}) {
+      const double depth = view.project(view.camera.target).z();
+      const af::Vec3 before = view.unproject({pixel.x(), pixel.y(), depth});
+      const double span = view.worldPerPixel(view.camera.target);
+      view.zoomAt(pixel, 0.5);
+      CHECK(view.worldPerPixel(view.camera.target) == doctest::Approx(0.5 * span));
+      const af::Vec3 after = view.unproject({pixel.x(), pixel.y(), view.project(view.camera.target).z()});
+      CHECK((after - before).norm() < 1e-9 * (1 + before.norm()));
+      CHECK(std::abs(view.camera.target.z()) < 1e-9);  // the target stays in the plane
+      view.zoomAt(pixel, 2.0);
+    }
+  }
+  // Not a factor: nothing happens.
+  const af::Camera was = view.camera;
+  view.zoomAt({100, 100}, 0.0);
+  view.zoomAt({100, 100}, -1.0);
+  view.zoomAt({100, 100}, std::nan(""));
+  CHECK(view.camera.distance == was.distance);
+  CHECK(view.camera.target == was.target);
+}

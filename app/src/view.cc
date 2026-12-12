@@ -109,6 +109,15 @@ double View::worldPerPixel(const Vec3& at) const {
   return 2.0 * depth * std::tan(0.5 * camera.fovY) / std::max(rect.h, 1.0f);
 }
 
+void View::zoomAt(const Vec2& pixel, double factor) {
+  if (!(factor > 0) || !std::isfinite(factor)) return;
+  const double depth = project(camera.target).z();
+  const Vec3 before = unproject({pixel.x(), pixel.y(), depth});
+  camera.zoom(factor);
+  const Vec3 after = unproject({pixel.x(), pixel.y(), project(camera.target).z()});
+  if (before.allFinite() && after.allFinite()) camera.target += before - after;
+}
+
 bool View::navigate(bool hovered) {
   const ImGuiIO& io = ImGui::GetIO();
   bool changed = false;
@@ -125,11 +134,11 @@ bool View::navigate(bool hovered) {
 
   const ImVec2 d = io.MouseDelta;
   if (dragButton_ >= 0 && (d.x != 0 || d.y != 0)) {
-    if (dragButton_ == ImGuiMouseButton_Left) {
+    if (dragButton_ == ImGuiMouseButton_Left && !flat) {
       // One full view height of mouse travel turns the camera by 180 degrees.
       const double k = 3.14159265358979 / std::max(rect.h, 1.0f);
       camera.orbit(-d.x * k, -d.y * k);
-    } else if (dragButton_ == ImGuiMouseButton_Right) {
+    } else if (dragButton_ != ImGuiMouseButton_Middle) {
       const double wpp = worldPerPixel(camera.target);  // the target follows the cursor
       camera.pan(-d.x * wpp, d.y * wpp);
     } else {
@@ -138,7 +147,9 @@ bool View::navigate(bool hovered) {
     changed = true;
   }
   if (hovered && io.MouseWheel != 0) {
-    camera.zoom(std::exp(-0.12 * io.MouseWheel));
+    const double factor = std::exp(-0.12 * io.MouseWheel);
+    if (flat) zoomAt({io.MousePos.x, io.MousePos.y}, factor);
+    else camera.zoom(factor);
     changed = true;
   }
   return changed;

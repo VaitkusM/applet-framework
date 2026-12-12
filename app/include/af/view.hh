@@ -67,6 +67,12 @@ class View {
 public:
   Rect rect;
   Camera camera;
+  // A view of a plane — a drawing rather than a scene: the mouse never turns
+  // the camera.  The left button pans like the right one, and zooming keeps
+  // the point under the pointer where it is.  (Set the camera up for it
+  // once: orthographic, looking at the plane, e.g. lookAlong({0, 0, -1},
+  // {0, 1, 0}) for the xy plane.)
+  bool flat = false;
 
   double aspect() const { return rect.h > 0 ? double(rect.w) / double(rect.h) : 1.0; }
   Mat4 viewProjection() const { return camera.projectionMatrix(aspect()) * camera.viewMatrix(); }
@@ -82,9 +88,13 @@ public:
   double worldPerPixel(const Vec3& at) const;
 
   void fit(const Box3& box) { camera.fit(box, aspect()); }
+  // Zoom by `factor` (< 1 zooms in) so that what is seen at `pixel` — at the
+  // depth of the camera's target — stays there.
+  void zoomAt(const Vec2& pixel, double factor);
 
   // Apply this frame's mouse input (read from Dear ImGui) to the camera:
-  // left drag orbits, right drag pans, middle drag or the wheel zooms.
+  // left drag orbits, right drag pans, middle drag or the wheel zooms (a
+  // `flat` view: left and right drag pan, the wheel zooms at the pointer).
   // `hovered` says whether the pointer is over this view and not over a
   // widget; a drag that started in the view continues outside it.  Left drags
   // with Shift or Ctrl held are left to the caller (used for editing).
