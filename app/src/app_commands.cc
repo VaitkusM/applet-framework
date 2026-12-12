@@ -4,6 +4,7 @@
 #include <af/commands.hh>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <optional>
 
@@ -57,7 +58,15 @@ Json styleToJson(const Style& s) {
   return j;
 }
 
-// Apply the keys present in `j`; unknown keys are an error (they are typos).
+// A number that is one.
+double finite(const Json& value, const char* what) {
+  const double number = value.get<double>();
+  if (!std::isfinite(number)) throw Error(std::string(what) + " must be a finite number");
+  return number;
+}
+
+// Apply the keys present in `j`; unknown keys are an error (they are typos),
+// and so are values that the panels (panels.cc) would not let through.
 void styleFromJson(const Json& j, Style& s) {
   for (const auto& [key, value] : j.items()) {
     if (key == "shading") s.shading = parseEnum<Shading>(value, kShadingNames, "shading");
@@ -68,11 +77,24 @@ void styleFromJson(const Json& j, Style& s) {
     else if (key == "field") s.field = value.get<std::string>();
     else if (key == "colormap") s.colormap = parseEnum<Colormap>(value, kColormapNames, "colormap");
     else if (key == "rangeMode") s.rangeMode = parseEnum<RangeMode>(value, kRangeModeNames, "range mode");
-    else if (key == "cutoff") s.cutoff = value.get<double>();
-    else if (key == "range") s.range = {value.at(0).get<double>(), value.at(1).get<double>()};
-    else if (key == "isolines") s.isolines = value.get<int>();
-    else if (key == "slicingDirection") s.slicingDirection = toVec3(value).normalized();
-    else if (key == "slicingScale") s.slicingScale = value.get<double>();
+    else if (key == "cutoff") {
+      s.cutoff = finite(value, "cutoff");
+      if (s.cutoff < 0 || s.cutoff > 0.5) throw Error("cutoff must be between 0 and 0.5");
+    } else if (key == "range") {
+      const double a = finite(value.at(0), "range"), b = finite(value.at(1), "range");
+      if (a > b) throw Error("range must be [min, max] with min <= max");
+      s.range = {a, b};
+    } else if (key == "isolines") {
+      s.isolines = value.get<int>();
+      if (s.isolines < 0) throw Error("isolines must not be negative");
+    } else if (key == "slicingDirection") {
+      const Vec3 direction = toVec3(value);
+      if (!direction.allFinite() || direction.norm() == 0) throw Error("slicingDirection must be a direction");
+      s.slicingDirection = direction.normalized();
+    } else if (key == "slicingScale") {
+      s.slicingScale = finite(value, "slicingScale");
+      if (s.slicingScale < 0) throw Error("slicingScale must not be negative");
+    }
     else if (key == "solidMarkers") s.solidMarkers = value.get<bool>();
     else if (key == "pointSize") s.pointSize = std::clamp(value.get<float>(), limits::kMinPointSize, limits::kMaxPointSize);
     else if (key == "netWidth") s.netWidth = std::clamp(value.get<float>(), limits::kMinLineWidth, limits::kMaxLineWidth);
@@ -277,9 +299,12 @@ void App::registerCommands() {
     fitView();
     return Reply{};
   });
-  add("camera.set", "Set any of {target, direction, up, distance, orthographic}.",
+  add("camera.set", "Set any of {target, direction, up (with direction), distance, orthographic}.",
       [this](const Json& args, const Arrays&) {
         Camera camera = view.camera;  // all or nothing
+        for (const auto& [key, value] : args.items())
+          if (key != "target" && key != "direction" && key != "up" && key != "distance" && key != "orthographic")
+            throw Error("unknown camera option '" + key + "'");
         if (args.contains("target")) camera.target = toVec3(args["target"]);
         if (args.contains("direction")) {
           const Vec3 direction = toVec3(args["direction"]);

@@ -232,11 +232,11 @@ returns `null`.
 | `style.set` | any of the options below | |
 | `style.get` | | all options |
 | `camera.fit` | | Frames the whole scene |
-| `camera.set` | any of `{target, direction, up, distance, orthographic}` | `direction` is where the camera looks; `up` only counts together with `direction` |
+| `camera.set` | any of `{target, direction, up, distance, orthographic}` | `direction` is where the camera looks; `up` only counts together with `direction`; an unknown key is an error |
 | `camera.get` | | `{target, direction, up, distance, orthographic}` |
 | `camera.project` | `{point}` | `{x, y, depth}`: the pixel of a world point in the main view (logical pixels, origin top-left); `depth` is in [0, 1] if the point is visible |
 
-Style options (an unknown key is an error):
+Style options (an unknown key is an error, and so is a value out of range):
 
 | Option | Values |
 |---|---|
@@ -246,7 +246,7 @@ Style options (an unknown key is an error):
 | `field` | name of the scalar field shown by `shading: "field"`: `"mean"`, `"gauss"` or one set with `mesh.setField` |
 | `colormap` | `"curvature"` (blue – green – red, diverging) or `"viridis"` |
 | `rangeMode` | `"robust"` (symmetric about 0, ignoring a fraction `cutoff` of extreme values), `"minmax"` or `"manual"` |
-| `cutoff` | number, for `"robust"` (default 0.05) |
+| `cutoff` | number from 0 to 0.5, for `"robust"` (default 0.05) |
 | `range` | `[min, max]`, for `"manual"` |
 | `isolines` | number of iso-lines across the range (0: none) |
 | `slicingDirection`, `slicingScale` | `[x, y, z]` and stripes per world unit, for `"slicing"` |
