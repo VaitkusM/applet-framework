@@ -43,6 +43,11 @@ public:
   // object no longer offers that handle under `style`.
   std::optional<Vec3> selectedPosition(const Style& style) const;
   void clear();
+  // The selected object has numbered its handles anew — it offers more of
+  // them, or fewer — and the selected one is now handle `handle`.  The
+  // selection, and a drag in progress, go on with it.  (Without this call
+  // the selection stays with the number, i.e. goes to another handle.)
+  void renumber(std::size_t handle) { handle_ = handle; }
 
 private:
   enum class Drag { None, Axis, Screen };

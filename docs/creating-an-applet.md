@@ -113,7 +113,10 @@ and `draw()`; see `PointsObject` in the framework's `app/src/scene.cc` for the
 smallest complete example. To let the user drag points of it, also implement
 `handles()` (where they are) and `moveHandle()` (what moving one does), and
 `handleAxes()` if a point is to be dragged along other directions than the
-coordinate axes — two directions, say, for a point confined to a plane.
+coordinate axes — two directions, say, for a point confined to a plane. The
+selection is kept by the number of the handle: an object that changes which
+handles it offers while one may be selected tells the editor that one's new
+number (`editor.renumber(index)`), or clears the selection (`editor.clear()`).
 
 ### Numerics
 
@@ -165,7 +168,7 @@ on:
   workflow_dispatch:
 jobs:
   applet:
-    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.5.3   # the release your submodule is at
+    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.5.4   # the release your submodule is at
     with:
       applet: my-applet
     permissions: { contents: read, pages: write, id-token: write }
