@@ -36,9 +36,10 @@ bool isMeshFormat(std::string_view format);
 /// fewer than three vertices are ignored.
 ///
 /// Throws af::Error with a message for the user if the format is unknown, the
-/// data is malformed or truncated, an index is out of range, or the file
-/// contains no triangle. The returned mesh therefore always satisfies the
-/// TriMesh index precondition.
+/// data is malformed or truncated, an index is out of range, a vertex has a
+/// coordinate that is not a finite number, or the file contains no triangle.
+/// The returned mesh therefore always satisfies the TriMesh index
+/// precondition and has finite bounds.
 TriMesh readMesh(std::string_view data, std::string_view format);
 
 /// Wavefront OBJ text (`v` and `f` records). Coordinates are written with the

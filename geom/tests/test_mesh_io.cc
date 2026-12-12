@@ -8,6 +8,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string>
 
 using namespace af;
@@ -316,6 +317,10 @@ TEST_CASE("PLY: malformed input") {
   checkRejected("ply\nformat ascii 1.0\nproperty float x\nend_header\n", "ply");
   checkRejected("ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nend_header\n0 0\n",
                 "ply");                                                // no z
+  // A second x does not stand in for z.
+  checkRejected("ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float x\nproperty float y\n"
+                "element face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0 1 0 0 0 1 0 3 0 1 2",
+                "ply");
   checkRejected(header + "0 0 0 1 0 0 0 1 0", "ply");                  // face missing
   checkRejected(header + "0 0 0 1 0 0 0 1", "ply");                    // vertex truncated
   checkRejected(header + "0 0 0 1 0 0 0 1 0 3 0 1", "ply");            // index missing
@@ -455,4 +460,33 @@ TEST_CASE("STL round trip") {
       CHECK(copy.points[copy.triangles[t][c]] == mesh.points[mesh.triangles[t][c]]);
     }
   }
+}
+
+TEST_CASE("coordinates that are not finite numbers are rejected, in every format") {
+  // Text: a number that overflows to infinity.
+  checkRejected("v 0 0 0\nv 1e999 0 0\nv 0 1 0\nf 1 2 3\n", "obj");
+  checkRejected("OFF\n3 1 0\n0 0 0\n1 0 0\n0 -1e999 0\n3 0 1 2\n", "off");
+  checkRejected("ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n"
+                "element face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0 1e999 0 0 0 1 0 3 0 1 2",
+                "ply");
+  // Binary: the bits of a NaN and of an infinity.
+  for (const float bad : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+    TriMesh mesh;
+    mesh.points = {Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(0, 1, 0)};
+    mesh.triangles = {{0, 1, 2}};
+    std::string stl = writeSTL(mesh);
+    REQUIRE_NOTHROW(readMesh(stl, "stl"));
+    std::memcpy(stl.data() + 80 + 4 + 12 + 12, &bad, sizeof bad);  // x of the second corner
+    checkRejected(stl, "stl");
+  }
+  // The same files with finite numbers load.
+  CHECK_NOTHROW(readMesh("v 0 0 0\nv 1e300 0 0\nv 0 1 0\nf 1 2 3\n", "obj"));
+}
+
+TEST_CASE("a corrupt count does not reserve memory for records that cannot be there") {
+  // Counts in the billions with a few bytes of data: rejected, not allocated.
+  checkRejected("OFF\n4000000000 4000000000 0\n0 0 0\n", "off");
+  checkRejected("ply\nformat ascii 1.0\nelement vertex 4000000000\nproperty float x\nproperty float y\n"
+                "property float z\nelement face 4000000000\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n",
+                "ply");
 }

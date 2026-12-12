@@ -416,7 +416,34 @@ TEST_CASE("BZR: malformed input") {
   CHECK_THROWS_AS(readBZR("1 1 0 0 0 0 1 0 1 0 0 1 1"), Error);       // a coordinate short
   CHECK_THROWS_AS(readBZR("1 1 0 0 0 0 1 0 1 0 0 1 1 x"), Error);
   CHECK_THROWS_AS(readBZR("2000000000 2000000000 0 0 0"), Error);     // absurd degrees
+  // A degree whose evaluation would need gigabytes, with all its points present.
+  {
+    std::string huge = "20000 1";
+    for (int i = 0; i < 2 * 20001; ++i) huge += " 0 0 0";
+    CHECK_THROWS_AS(readBZR(huge), Error);
+    // The highest degree taken, and the first that is not.
+    const auto flat = [](int degree) {
+      std::string text = std::to_string(degree) + " 1";
+      for (int i = 0; i < 2 * (degree + 1); ++i) text += " 0 0 0";
+      return text;
+    };
+    CHECK_NOTHROW(readBZR(flat(64)));
+    CHECK_THROWS_AS(readBZR(flat(65)), Error);
+  }
+  CHECK_THROWS_AS(readBZR("1 1 0 0 0 0 1 0 1 0 0 1 1 1e999"), Error);  // overflows to infinity
   CHECK_NOTHROW(readBZR("1 1 0 0 0 0 1 0 1 0 0 1 1 0"));
+}
+
+TEST_CASE("writeBZR writes only what readBZR reads") {
+  NurbsSurface constant;  // degree 0 in u
+  constant.basisU = BSplineBasis::bezier(0);
+  constant.basisV = BSplineBasis::bezier(1);
+  constant.points = {Vec3(0, 0, 0), Vec3(0, 1, 0)};
+  CHECK_THROWS_AS(writeBZR(constant), Error);
+  NurbsSurface short_ = bezierPatch();
+  short_.points.pop_back();
+  CHECK_THROWS_AS(writeBZR(short_), Error);
+  CHECK_NOTHROW(readBZR(writeBZR(bezierPatch())));
 }
 
 TEST_CASE("writeBZR accepts Bézier surfaces only") {

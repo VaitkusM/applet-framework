@@ -112,14 +112,15 @@ struct NurbsSurface {
 TriMesh tessellate(const NurbsSurface& surface, int resU, int resV);
 
 /// Parses a Bézier surface in `.bzr` format: whitespace-separated text with
-/// the degrees `n m` (in u and v, each >= 1) followed by the (n+1) * (m+1)
-/// control points `x y z` in the order of NurbsSurface::points. Anything after
-/// the last control point is ignored. Throws af::Error on malformed input.
+/// the degrees `n m` (in u and v, each from 1 to 64) followed by the
+/// (n+1) * (m+1) control points `x y z` in the order of NurbsSurface::points.
+/// Anything after the last control point is ignored. Throws af::Error on
+/// malformed input, and for coordinates that are not finite numbers.
 NurbsSurface readBZR(std::string_view data);
 
 /// Inverse of readBZR(); coordinates read back exactly. Throws af::Error if
 /// the surface is not a non-rational Bézier patch (one polynomial segment per
-/// direction, empty `weights`).
+/// direction, empty `weights`) of degrees >= 1 with (n+1) * (m+1) points.
 std::string writeBZR(const NurbsSurface& surface);
 
 }  // namespace af

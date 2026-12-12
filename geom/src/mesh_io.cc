@@ -45,6 +45,15 @@ class Fan {
   int count_ = 0;
 };
 
+/// How many records to reserve room for when a file announces `count` of
+/// them and `bytesLeft` of data follow.  A corrupt count must not cause a
+/// huge allocation: a record takes at least a few bytes, and beyond a modest
+/// number the vector may as well grow as the records arrive.
+std::size_t reservable(std::size_t count, std::size_t bytesLeft) {
+  constexpr std::size_t kMinRecordBytes = 3, kAtMost = std::size_t{1} << 20;
+  return std::min({count, bytesLeft / kMinRecordBytes, kAtMost});
+}
+
 // --- OBJ ---------------------------------------------------------------------
 
 TriMesh readOBJ(std::string_view data) {
@@ -102,10 +111,8 @@ TriMesh readOFF(std::string_view data) {
   in.line();  // the edge count is of no use
 
   TriMesh mesh;
-  // Corrupt counts must not cause huge allocations: every record takes at
-  // least a few bytes, so the file size bounds what can be present.
-  mesh.points.reserve(std::min(pointCount, in.rest().size()));
-  mesh.triangles.reserve(std::min(faceCount, in.rest().size()));
+  mesh.points.reserve(reservable(pointCount, in.rest().size()));
+  mesh.triangles.reserve(reservable(faceCount, in.rest().size()));
 
   for (std::size_t i = 0; i < pointCount; ++i) {
     skipComments();
@@ -261,13 +268,14 @@ TriMesh readPLY(std::string_view data) {
     const bool isVertex = element.name == "vertex";
     const bool isFace = element.name == "face";
     if (isVertex) {
-      int found = 0;
-      for (const PlyProperty& property : element.properties) found += property.coordinate >= 0;
-      if (found != 3) fail("PLY: the vertex element needs properties x, y and z");
-      // min(): see readOFF().
-      mesh.points.reserve(std::min(element.count, values.remaining()));
+      // Each of x, y and z exactly once (a second "x" must not stand in for a missing "z").
+      std::array<int, 3> found{};
+      for (const PlyProperty& property : element.properties)
+        if (property.coordinate >= 0) ++found[std::size_t(property.coordinate)];
+      if (found != std::array<int, 3>{1, 1, 1}) fail("PLY: the vertex element needs properties x, y and z, once each");
+      mesh.points.reserve(reservable(element.count, values.remaining()));
     } else if (isFace) {
-      mesh.triangles.reserve(std::min(element.count, values.remaining()));
+      mesh.triangles.reserve(reservable(element.count, values.remaining()));
     }
 
     // Elements of no interest are read all the same: lists make their size
@@ -276,7 +284,7 @@ TriMesh readPLY(std::string_view data) {
     // an element without properties has nothing to consume.
     if (element.properties.empty()) continue;
     for (std::size_t i = 0; i < element.count; ++i) {
-      Vec3 point;
+      Vec3 point = Vec3::Zero();
       for (const PlyProperty& property : element.properties) {
         if (!property.isList) {
           const double value = values.next(property.type);
@@ -418,6 +426,11 @@ TriMesh readMesh(std::string_view data, std::string_view format) {
   }
 
   if (mesh.triangles.empty()) fail("the file contains no triangles");
+  // Infinite or not-a-number coordinates (a binary file can hold them, a text
+  // file can overflow) would leave the mesh without bounds or normals.
+  for (std::size_t i = 0; i < mesh.points.size(); ++i) {
+    if (!mesh.points[i].allFinite()) fail("vertex " + std::to_string(i) + " has a coordinate that is not a finite number");
+  }
   for (const auto& triangle : mesh.triangles) {
     for (const Index i : triangle) {
       if (i >= mesh.points.size()) {

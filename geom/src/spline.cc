@@ -291,11 +291,20 @@ TriMesh tessellate(const NurbsSurface& surface, int resU, int resV) {
 
 // --- .bzr --------------------------------------------------------------------
 
+namespace {
+constexpr int kMaxBzrDegree = 64;
+}
+
 NurbsSurface readBZR(std::string_view data) {
   detail::Scanner in(data);
   int n = 0, m = 0;
   if (!(in.parse(n) && in.parse(m)) || n < 1 || m < 1) {
     throw Error("BZR: expected the two degrees (>= 1) of the surface");
+  }
+  // Evaluation works on (degree + 1)^2 numbers per point: a degree in the
+  // thousands, which a small file can announce, would ask for gigabytes.
+  if (n > kMaxBzrDegree || m > kMaxBzrDegree) {
+    throw Error("BZR: degrees above " + std::to_string(kMaxBzrDegree) + " are not supported");
   }
   // A control point takes at least 6 bytes ("0 0 0 "); checking the count
   // against the size of the data keeps corrupt degrees from allocating much.
@@ -309,6 +318,7 @@ NurbsSurface readBZR(std::string_view data) {
   surface.points.resize(static_cast<std::size_t>(count));
   for (Vec3& p : surface.points) {
     if (!(in.parse(p.x()) && in.parse(p.y()) && in.parse(p.z()))) throw tooFew();
+    if (!p.allFinite()) throw Error("BZR: a control point has a coordinate that is not a finite number");
   }
   return surface;
 }
@@ -322,6 +332,13 @@ std::string writeBZR(const NurbsSurface& surface) {
   };
   if (!isBezier(surface.basisU) || !isBezier(surface.basisV) || !surface.weights.empty()) {
     throw Error("BZR: only non-rational Bézier surfaces can be written");
+  }
+  // What readBZR() takes back.
+  if (surface.basisU.degree < 1 || surface.basisV.degree < 1) {
+    throw Error("BZR: the degrees must be at least 1");
+  }
+  if (surface.points.size() != std::size_t(surface.basisU.degree + 1) * std::size_t(surface.basisV.degree + 1)) {
+    throw Error("BZR: the surface does not have (degree + 1) x (degree + 1) control points");
   }
   std::string out = std::to_string(surface.basisU.degree) + ' ' + std::to_string(surface.basisV.degree) + '\n';
   for (const Vec3& p : surface.points) {
