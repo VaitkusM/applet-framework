@@ -55,8 +55,8 @@ int HandleEditor::pickAxis(const View& view, const Vec2& mouse) const {
   const Vec3 base = view.project(position_);
   int best = -1;
   double bestDistance = pickRadius;
-  for (int axis = 0; axis < 3; ++axis) {
-    const Vec3 tip = view.project(position_ + length * Vec3::Unit(axis));
+  for (int axis = 0; axis < int(axes_.size()); ++axis) {
+    const Vec3 tip = view.project(position_ + length * axes_[std::size_t(axis)]);
     if (base.z() > 1 || tip.z() > 1) continue;  // behind the eye
     const double d = distanceToSegment(mouse, base.head<2>(), tip.head<2>());
     if (d <= bestDistance) {
@@ -82,6 +82,8 @@ HandleEditor::Result HandleEditor::update(Scene& scene, const View& view, const 
                        std::find(scene.objects.begin(), scene.objects.end(), object) != scene.objects.end();
     if (alive) {
       position_ = handles[handle_];
+      axes_ = object->handleAxes(handle_);
+      if (axes_.size() > 3) axes_.resize(3);
     } else {
       clear();
       object.reset();
@@ -98,9 +100,11 @@ HandleEditor::Result HandleEditor::update(Scene& scene, const View& view, const 
     if (io.MouseDelta.x == 0 && io.MouseDelta.y == 0) return result;
     Vec3 target = position_;
     if (drag_ == Drag::Axis) {
-      const Vec3 axis = Vec3::Unit(axis_);
-      const Vec3 p = closestPointOnLine(grabbed_, axis, view.ray(mouse));
-      target[axis_] = origin_[axis_] + (p - grabbed_).dot(axis);
+      // Only the handle's coordinate along the axis is set: where the object
+      // has put the handle otherwise stays.
+      const Vec3 p = closestPointOnLine(grabbed_, axis_, view.ray(mouse));
+      const Vec3 wanted = origin_ + (p - grabbed_).dot(axis_) * axis_;
+      target += (wanted - position_).dot(axis_) * axis_;
     } else {
       // Follow the cursor at the handle's current depth.
       target = view.unproject({mouse.x(), mouse.y(), view.project(position_).z()});
@@ -125,8 +129,8 @@ HandleEditor::Result HandleEditor::update(Scene& scene, const View& view, const 
   if (object) {
     if (const int axis = pickAxis(view, mouse); axis >= 0) {
       drag_ = Drag::Axis;
-      axis_ = axis;
-      grabbed_ = closestPointOnLine(position_, Vec3::Unit(axis), view.ray(mouse));
+      axis_ = axes_[std::size_t(axis)];
+      grabbed_ = closestPointOnLine(position_, axis_, view.ray(mouse));
       origin_ = position_;
       result.captured = true;
       return result;
@@ -154,6 +158,8 @@ HandleEditor::Result HandleEditor::update(Scene& scene, const View& view, const 
     object_ = bestObject;
     handle_ = bestHandle;
     position_ = bestObject->handles(style)[bestHandle];
+    axes_ = bestObject->handleAxes(bestHandle);
+    if (axes_.size() > 3) axes_.resize(3);
     result.captured = true;
   } else {
     clear();  // clicked empty space; the click is free for the camera
@@ -164,8 +170,9 @@ HandleEditor::Result HandleEditor::update(Scene& scene, const View& view, const 
 void HandleEditor::draw(Renderer& renderer, const View& view) {
   if (object_.expired()) return;
   const double length = arrowLength(view);
-  for (int axis = 0; axis < 3; ++axis)
-    renderer.drawArrow(position_, position_ + length * Vec3::Unit(axis), Vec3::Unit(axis));
+  // Red, green, blue for the first, second and third axis.
+  for (std::size_t axis = 0; axis < axes_.size(); ++axis)
+    renderer.drawArrow(position_, position_ + length * axes_[axis], Vec3::Unit(Eigen::Index(axis)));
 }
 
 }  // namespace af

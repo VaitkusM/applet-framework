@@ -59,6 +59,13 @@ public:
   virtual std::span<const Vec3> handles(const Style& /*style*/) const { return {}; }
   // Move handle `index` to `position` and update the object accordingly.
   virtual void moveHandle(std::size_t /*index*/, const Vec3& /*position*/) {}
+  // The directions along which handle `index` is dragged by the arrows of
+  // the HandleEditor: up to three unit vectors, one arrow each (red, green,
+  // blue in this order).  The coordinate axes unless an object says
+  // otherwise — a handle confined to a plane offers two directions in it.
+  virtual std::vector<Vec3> handleAxes(std::size_t /*index*/) const {
+    return {Vec3::UnitX(), Vec3::UnitY(), Vec3::UnitZ()};
+  }
 
   // Changes with every change that affects the object's appearance, so that
   // caches (GPU buffers, value ranges) know when to refresh.  Revisions are

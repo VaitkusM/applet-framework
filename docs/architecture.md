@@ -48,7 +48,9 @@ applet costs nothing. When a frame is drawn:
    reserve rectangles for additional views.
 3. Mouse input that the interface did not take goes to the `HandleEditor`
    (picking and dragging) and then to the main view's camera. `onEdit()` and
-   `onKey()` are called.
+   `onKey()` are called. A selected handle is dragged along arrows: the
+   coordinate axes, or the directions its object gives with
+   `Object::handleAxes()` (two, say, for a handle confined to a plane).
 4. The scene is drawn into the main view, then `draw()` for custom drawing.
 5. Dear ImGui is rendered on top. Additional views are drawn from draw-list
    callbacks at the position of their window in the stacking order, into a

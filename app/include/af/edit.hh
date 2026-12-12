@@ -1,7 +1,8 @@
 // HandleEditor: pick a handle of a scene object and drag it.
 //
 // The interaction follows the reference viewer:
-//   * Shift + click on a handle selects it and shows three axis arrows.
+//   * Shift + click on a handle selects it and shows its axis arrows: along
+//     the coordinate axes, or what the object gives (Object::handleAxes).
 //   * Shift + drag on an arrow moves the handle along that axis.
 //   * Ctrl + drag (Cmd + drag on macOS) moves the handle in the screen plane.
 //   * Shift + click on another handle selects that one; on empty space it
@@ -14,6 +15,7 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace af {
 
@@ -52,8 +54,10 @@ private:
   std::size_t handle_ = 0;
   Vec3 position_ = Vec3::Zero();  // of the selected handle
 
+  std::vector<Vec3> axes_;        // of the selected handle: Object::handleAxes(), at most three
+
   Drag drag_ = Drag::None;
-  int axis_ = 0;                  // Drag::Axis: 0, 1, 2 = x, y, z
+  Vec3 axis_ = Vec3::UnitX();     // Drag::Axis: the direction dragged along (as it was at drag start)
   Vec3 grabbed_ = Vec3::Zero();   // Drag::Axis: point of the axis under the cursor at drag start
   Vec3 origin_ = Vec3::Zero();    // Drag::Axis: handle position at drag start
 };
