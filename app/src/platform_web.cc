@@ -58,6 +58,46 @@ EM_JS(void, af_js_install, (), {
   });
 });
 
+// Remembered data lives in localStorage, under a name of its own for every
+// page (applets of one site share the storage), as base64 text — the storage
+// holds strings.  Every access is guarded: a browser may refuse it (blocked
+// third-party storage in a frame, private modes) or be out of room.
+EM_JS(int, af_js_remember, (const char* key, const char* data, int size), {
+  try {
+    const bytes = HEAPU8.subarray(data, data + size);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000)
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    localStorage.setItem("af:" + location.pathname + ":" + UTF8ToString(key), btoa(binary));
+    return 1;
+  } catch (error) {
+    return 0;
+  }
+});
+
+// Returns a malloc'ed copy of the data and writes its size (little-endian,
+// four bytes) to `size`; null if there is none.
+EM_JS(char*, af_js_recall, (const char* key, unsigned char* size), {
+  try {
+    const item = localStorage.getItem("af:" + location.pathname + ":" + UTF8ToString(key));
+    if (item === null) return 0;
+    const binary = atob(item);
+    const data = _malloc(Math.max(binary.length, 1));
+    for (let i = 0; i < binary.length; ++i) HEAPU8[data + i] = binary.charCodeAt(i);
+    for (let i = 0; i < 4; ++i) HEAPU8[size + i] = (binary.length >>> (8 * i)) & 0xff;
+    return data;
+  } catch (error) {
+    return 0;
+  }
+});
+
+EM_JS(void, af_js_forget, (const char* key), {
+  try {
+    localStorage.removeItem("af:" + location.pathname + ":" + UTF8ToString(key));
+  } catch (error) {
+  }
+});
+
 EM_JS(char*, af_js_option, (const char* name), {
   const value = new URLSearchParams(location.search).get(UTF8ToString(name));
   return value === null ? 0 : stringToNewUTF8(value);
@@ -108,6 +148,27 @@ EM_JS(void, af_js_fatal, (const char* message), {
 });
 
 void init(int, char**) { af_js_install(); }
+
+bool remember(std::string_view key, std::string_view data) {
+  if (!detail::validKey(key)) return false;
+  return af_js_remember(std::string(key).c_str(), data.data(), int(data.size())) != 0;
+}
+
+std::optional<std::string> recall(std::string_view key) {
+  if (!detail::validKey(key)) return std::nullopt;
+  unsigned char size[4] = {};
+  char* data = af_js_recall(std::string(key).c_str(), size);
+  if (!data) return std::nullopt;
+  const std::size_t count = std::size_t(size[0]) | std::size_t(size[1]) << 8 | std::size_t(size[2]) << 16 |
+                            std::size_t(size[3]) << 24;
+  std::string out(data, count);
+  std::free(data);
+  return out;
+}
+
+void forget(std::string_view key) {
+  if (detail::validKey(key)) af_js_forget(std::string(key).c_str());
+}
 
 std::optional<std::string> option(std::string_view name) {
   char* value = af_js_option(std::string(name).c_str());

@@ -44,6 +44,13 @@ inline State& state() {
   return s;
 }
 
+// Whether `key` can name remembered data (see remember() in af/platform.hh).
+inline bool validKey(std::string_view key) {
+  const std::string_view allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-";
+  return !key.empty() && key.size() <= 64 && key.find_first_not_of(allowed) == std::string_view::npos &&
+         key != "." && key != "..";
+}
+
 // The part of a path or URL after the last '/' (and before any '?' or '#').
 inline std::string baseName(std::string_view location) {
   location = location.substr(0, location.find_first_of("?#"));

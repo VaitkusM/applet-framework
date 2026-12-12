@@ -59,6 +59,22 @@ void fetch(std::string_view location, std::function<void(File)> done,
 // this is synchronous on both platforms.  Returns nothing if there is no such file.
 std::optional<File> readData(std::string_view dataDir, std::string_view path);
 
+// A few small pieces of data that outlive the session — a list of recent
+// files, say; not a place for documents.  In the browser they are kept in the
+// page's localStorage (per site and page, a few megabytes in all, and not at
+// all where the browser refuses, e.g. in some embedded or private contexts);
+// on the desktop in files under the user's configuration directory
+// ($XDG_CONFIG_HOME or ~/.config, %APPDATA% on Windows), in a folder named
+// after the program.  `key` is 1 to 64 characters out of A-Z a-z 0-9 . _ -;
+// `data` may be any bytes.
+//
+// remember() returns false if the data could not be kept (no storage, no
+// room, an invalid key); recall() returns nothing if there is no such data;
+// forget() removes it.  None of them throws.
+bool remember(std::string_view key, std::string_view data);
+std::optional<std::string> recall(std::string_view key);
+void forget(std::string_view key);
+
 // Called with every file dropped onto the window / canvas.
 void onDrop(std::function<void(File)> handler);
 

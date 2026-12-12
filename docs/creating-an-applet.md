@@ -92,6 +92,7 @@ What the base class gives you:
 | `status(message)` | a short message at the bottom of the view |
 | `capture(done)` | a picture of the window, delivered as PNG when the frame is complete |
 | `requestRedraw()` | needed only when you change something outside the hooks |
+| `af::platform::remember(key, data)`, `recall(key)`, `forget(key)` | a few small pieces of data that outlive the session (a list of recent files, say): the page's `localStorage` in the browser, a configuration folder on the desktop; they fail quietly where there is no storage |
 
 Hooks: `setup()`, `gui()`, `draw(renderer)` for custom drawing, `onKey(key)`,
 `onFile(file)`, `onEdit(object, handle)` after the user dragged a handle, and
@@ -164,7 +165,7 @@ on:
   workflow_dispatch:
 jobs:
   applet:
-    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.5.2   # the release your submodule is at
+    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.5.3   # the release your submodule is at
     with:
       applet: my-applet
     permissions: { contents: read, pages: write, id-token: write }

@@ -2,6 +2,8 @@
 // line and files from the file system.
 #include "platform_common.hh"
 
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -10,6 +12,7 @@ namespace af::platform {
 namespace {
 
 std::vector<std::string> arguments;
+std::string program = "applet";  // the name the program was started under, without directories and extension
 
 std::optional<std::string> readFile(const std::string& path) {
   std::ifstream in(path, std::ios::binary);
@@ -19,9 +22,50 @@ std::optional<std::string> readFile(const std::string& path) {
   return std::move(data).str();
 }
 
+// Where remembered data is kept: a folder of this program in the user's
+// configuration directory.  Empty if the environment names none.
+std::filesystem::path memoryDirectory() {
+  std::filesystem::path base;
+  if (const char* config = std::getenv("XDG_CONFIG_HOME"); config && *config) base = config;
+  else if (const char* appData = std::getenv("APPDATA"); appData && *appData) base = appData;
+  else if (const char* home = std::getenv("HOME"); home && *home) base = std::filesystem::path(home) / ".config";
+  else return {};
+  return base / "applet-framework" / program;
+}
+
 }  // namespace
 
-void init(int argc, char** argv) { arguments.assign(argv + (argc > 0 ? 1 : 0), argv + argc); }
+void init(int argc, char** argv) {
+  arguments.assign(argv + (argc > 0 ? 1 : 0), argv + argc);
+  if (argc > 0 && argv[0]) {
+    const std::string name = std::filesystem::path(argv[0]).stem().string();
+    if (detail::validKey(name)) program = name;
+  }
+}
+
+bool remember(std::string_view key, std::string_view data) {
+  const std::filesystem::path directory = memoryDirectory();
+  if (!detail::validKey(key) || directory.empty()) return false;
+  std::error_code error;
+  std::filesystem::create_directories(directory, error);
+  if (error) return false;
+  std::ofstream out(directory / std::string(key), std::ios::binary);
+  out.write(data.data(), std::streamsize(data.size()));
+  return bool(out);
+}
+
+std::optional<std::string> recall(std::string_view key) {
+  const std::filesystem::path directory = memoryDirectory();
+  if (!detail::validKey(key) || directory.empty()) return std::nullopt;
+  return readFile((directory / std::string(key)).string());
+}
+
+void forget(std::string_view key) {
+  const std::filesystem::path directory = memoryDirectory();
+  if (!detail::validKey(key) || directory.empty()) return;
+  std::error_code error;
+  std::filesystem::remove(directory / std::string(key), error);
+}
 
 std::optional<std::string> option(std::string_view name) {
   const std::string flag = "--" + std::string(name);
