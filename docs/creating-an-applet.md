@@ -217,6 +217,11 @@ To show it inside another web page, see [Embedding](embedding.md).
 
 ## Tips
 
+- **Sliders take typed values.** A double-click on a slider (or Ctrl+click,
+  Cmd+click on macOS) turns it into a text field; Enter applies the value,
+  Escape drops it. Give sliders `ImGuiSliderFlags_AlwaysClamp`, so that a
+  typed value cannot leave their range.
+
 - Develop with the desktop build (fast compile, a normal debugger); switch to
   the browser build to check the result. Both run the same code.
 - To work on the framework and an applet together, configure the applet with

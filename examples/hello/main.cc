@@ -73,8 +73,9 @@ class Hello : public af::App {
     if (beginSidebar("Hello")) {
       ImGui::TextWrapped("Drag to rotate, right-drag to pan, scroll to zoom.");
       ImGui::SeparatorText("Torus knot");
-      bool changed = ImGui::SliderInt("p", &p_, 1, 7);
-      changed |= ImGui::SliderInt("q", &q_, 1, 7);
+      // (AlwaysClamp: a slider also takes a typed value, on a double-click.)
+      bool changed = ImGui::SliderInt("p", &p_, 1, 7, "%d", ImGuiSliderFlags_AlwaysClamp);
+      changed |= ImGui::SliderInt("q", &q_, 1, 7, "%d", ImGuiSliderFlags_AlwaysClamp);
       if (changed) rebuild();
       ImGui::SeparatorText("Display");
       af::panels::display(style);

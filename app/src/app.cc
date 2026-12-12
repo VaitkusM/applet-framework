@@ -64,6 +64,9 @@ struct App::Impl {
     std::function<void(Renderer&)> draw;
   };
   std::deque<SubView> subViews;
+  // True while the interface is built in a frame whose click is passed to it
+  // as a Ctrl+click (see drawFrame).
+  bool typingClick = false;
 
   float framebufferScale = 1.0f;
   int framebufferHeight = 1;
@@ -194,7 +197,11 @@ bool App::viewWidget(View& subView, const Vec3& background, std::function<void(R
   ImGui::PopID();
   ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);  // the wheel zooms instead of scrolling the window
   const bool hovered = ImGui::IsItemHovered();
+  // (A view sees the modifier keys as they are: see drawFrame.)
+  ImGuiIO& io = ImGui::GetIO();
+  if (impl_->typingClick) io.KeyCtrl = false;
   subView.navigate(hovered);
+  if (impl_->typingClick) io.KeyCtrl = true;
 
   // Draw it when ImGui renders this window, so that overlapping windows are
   // layered correctly; afterwards ImGui restores its own GL state.
@@ -238,6 +245,7 @@ void App::Impl::drawFrame(App& app) {
         io.ConfigErrorRecoveryEnableAssert = asserts;
       }
       impl.subViews.clear();
+      impl.typingClick = false;
       impl.inFrame = false;
     }
   } abandon{*this};
@@ -255,7 +263,24 @@ void App::Impl::drawFrame(App& app) {
     app.view.fit(app.scene.bounds());
   }
 
+  // A double-click on a slider opens it for typing the value.  Dear ImGui
+  // does that on Ctrl+click (Cmd+click on macOS), which is hard to find and,
+  // in a browser, not always the page's to have; so the second click of a
+  // double-click over the interface is shown to the widgets as a Ctrl+click.
+  // Other widgets make nothing of that, and the views get the real key.
+  const bool ctrl = io.KeyCtrl;
+  const ImGuiKeyChord mods = io.KeyMods;
+  typingClick = io.MouseDoubleClicked[ImGuiMouseButton_Left] && io.WantCaptureMouse && !ctrl;
+  if (typingClick) {
+    io.KeyCtrl = true;
+    io.KeyMods |= ImGuiMod_Ctrl;
+  }
   app.gui();
+  if (typingClick) {
+    io.KeyCtrl = ctrl;
+    io.KeyMods = mods;
+    typingClick = false;
+  }
   sidebarWasShown = sidebarShown;
   const Style& style = app.sceneStyle();
 

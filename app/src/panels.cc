@@ -51,7 +51,8 @@ bool display(Style& style, std::span<const char* const> fields) {
     }
     if (style.rangeMode == RangeMode::Robust) {
       static constexpr double kMin = 0.001, kMax = 0.5;
-      changed |= ImGui::SliderScalar("Cutoff ratio", ImGuiDataType_Double, &style.cutoff, &kMin, &kMax, "%.3f");
+      changed |= ImGui::SliderScalar("Cutoff ratio", ImGuiDataType_Double, &style.cutoff, &kMin, &kMax, "%.3f",
+                                     ImGuiSliderFlags_AlwaysClamp);
       ImGui::SetItemTooltip("Fraction of extreme values ignored at each end of the range");
     } else if (style.rangeMode == RangeMode::Manual) {
       double range[2] = {style.range.min, style.range.max};
@@ -60,7 +61,7 @@ bool display(Style& style, std::span<const char* const> fields) {
         changed = true;
       }
     }
-    changed |= ImGui::SliderInt("Iso-lines", &style.isolines, 0, 40);
+    changed |= ImGui::SliderInt("Iso-lines", &style.isolines, 0, 40, "%d", ImGuiSliderFlags_AlwaysClamp);
   } else if (style.shading == Shading::Slicing) {
     double direction[3] = {style.slicingDirection.x(), style.slicingDirection.y(), style.slicingDirection.z()};
     if (ImGui::InputScalarN("Direction", ImGuiDataType_Double, direction, 3, nullptr, nullptr, "%.3f")) {
