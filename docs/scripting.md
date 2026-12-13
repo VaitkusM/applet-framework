@@ -14,6 +14,7 @@ arrays out. One registry of commands serves every language:
 
 A command registered in C++ is available in all of them at once.
 
+- [How a command is called](#how-a-command-is-called) — start here
 - [Quick starts](#quick-starts): [JavaScript](#javascript) · [Python in the browser](#python-in-the-browser) · [Python on your computer](#python-on-your-computer) · [Julia](#julia)
 - [Built-in commands](#built-in-commands)
 - [Adding commands to an applet](#adding-commands-to-an-applet)
@@ -21,6 +22,100 @@ A command registered in C++ is available in all of them at once.
 - [Security](#security)
 - [Limitations](#limitations)
 - [Testing](#testing)
+
+## How a command is called
+
+A call has up to three parts, and so has its answer:
+
+| Part | What it is | Example |
+|---|---|---|
+| the **name** | which command | `"mesh.set"` |
+| the **arguments** | named values: strings, numbers, true / false, lists such as `[x, y, z]`. Leave out the optional ones you do not want to set; a command without arguments is called with the name alone | `{"name": "m"}` |
+| the **arrays** | named blocks of numbers — points, triangles, values per vertex — which would be clumsy as arguments | `points`, `triangles` |
+| the **result** | what the command "returns": an object with named values, a list, or nothing | `{"frames": 12, "objects": 1}` |
+| the **returned arrays** | named blocks of numbers again | `points`, `triangles` |
+
+The same three calls — one with arguments only, one that sends arrays, one
+that gets a result and one that gets arrays back — in each language:
+
+```python
+# Python (in the browser's console, or with the package appletfw)
+app.call("style.set", {"shading": "isophotes", "wireframe": True})   # arguments: a dict
+app.call("mesh.set", {"name": "m"}, points=P, triangles=T)           # arrays: keyword arguments
+camera = app.call("camera.get")                                       # the result: here a dict
+camera["distance"]
+result, arrays = app.call("mesh.get", {"name": "m"}, return_arrays=True)
+arrays["points"]                                                      # a numpy array, N x 3
+```
+
+```julia
+# Julia (the package AppletBridge)
+call(app, "style.set", (; shading="isophotes", wireframe=true))       # arguments: a named tuple
+call(app, "mesh.set", (; name="m"); points=P, triangles=T)            # arrays: keyword arguments
+camera = call(app, "camera.get").result                               # the result: here a Dict
+camera["distance"]
+arrays = call(app, "mesh.get", (; name="m")).arrays
+arrays["points"]                                                      # a Matrix, N x 3
+```
+
+```js
+// JavaScript (the browser's developer console on the applet's page)
+af.call('style.set', { shading: 'isophotes', wireframe: true });      // arguments: an object
+af.call('mesh.set', { name: 'm' }, { points: P, triangles: T });      // arrays: typed arrays, third argument
+const camera = af.call('camera.get').result;                          // the result
+camera.distance;
+const { points } = af.call('mesh.get', { name: 'm' }).arrays;         // a Float64Array with .shape [N, 3]
+```
+
+A command that cannot do what it is asked — an unknown name, a missing or
+misspelt argument, a value out of range — changes nothing and reports why:
+`appletfw.CommandError` in Python, `CommandError` in Julia, an `Error` in
+JavaScript, each with the applet's own message.
+
+### Finding out what a command takes
+
+Every applet describes its own commands; ask it. Without an argument, `help`
+explains the above and lists the commands with a line each. With the name of
+a command it describes that one in full; with any other text, all the
+commands that have it in their name:
+
+```python
+app.help()              # how to call, and the list
+app.help("mesh.set")    # one command: arguments, arrays, what it returns, an example
+app.help("mesh")        # the same for every command with "mesh" in its name
+```
+
+(`AppletBridge.help(app, "mesh.set")` in Julia, `af.help('mesh.set')` in
+JavaScript.) A description looks like this:
+
+```
+lines.set
+    Add lines to the scene: one polyline, or separate segments. An object of
+    the same name is replaced.
+    Arguments:
+      name    string - what to call them
+      color   [r, g, b], optional - each from 0 to 1
+      width   number, optional - in pixels
+      closed  true or false, optional - join the end of the polyline to its
+              start (default false)
+    Arrays (one of the two):
+      points    N x 3 numbers - the points of a polyline, in order
+      segments  2N x 3 numbers - N separate segments, two rows each
+    Example:
+      app.call("lines.set", {"name": "path", "color": [1, 0, 0], "width": 3}, points=points)
+```
+
+- **Arguments** are the names to use in the dict (named tuple, object), each
+  with the kind of value it takes; "optional" ones may be left out.
+- **Arrays** are sent along under these names; `N x 3` means N rows of three
+  numbers.
+- **Returns** lists the names in the result; **Returns arrays** the arrays
+  that come back.
+- **Example** is a call that works as it stands, in the language you are
+  asking from — given the objects and arrays it names.
+
+The raw text is what the `help` command itself returns
+(`app.call("help")["lines.set"]`), the same in every language.
 
 ## Conventions
 
@@ -47,7 +142,8 @@ On the applet's own page the running applet is `window.af`; try it in the
 browser's developer console:
 
 ```js
-af.call('help').result                           // { 'mesh.set': 'Add or replace ...', ... }
+af.help();                                       // how commands are called, and the list of them
+af.help('mesh.set');                             // one command in full
 af.call('style.set', { shading: 'isophotes' });
 
 // Arrays are typed arrays; a `shape` property makes them N x 3.
@@ -197,9 +293,11 @@ close(app)
 
 Every applet has these (registered in
 [app/src/app_commands.cc](../app/src/app_commands.cc)); the `help` command
-lists what a particular applet offers, including its own. `{...}` are the
-JSON arguments, `?` marks optional ones. A command without a listed result
-returns `null`.
+lists what a particular applet offers, including its own, each with its
+arguments, arrays, result and an example ([Finding out what a command
+takes](#finding-out-what-a-command-takes)); the tables below are a summary.
+`{...}` are the arguments, `?` marks optional ones. A command without a
+listed result returns nothing (`null`, `None`, `nothing`).
 
 ### Scene
 
@@ -260,7 +358,7 @@ Style options (an unknown key is an error, and so is a value out of range):
 
 | Command | Arguments | Result |
 |---|---|---|
-| `help` | | `{name: description}` for every command |
+| `help` | `{filter?}` | `{name: description}` for every command, or for those with the text `filter` in their name; a description is text in the layout shown [above](#finding-out-what-a-command-takes) |
 | `screenshot` | | array `png` (u1): the current frame as a PNG file |
 | `stats` | | `{frames, objects}`: frames drawn so far, number of objects |
 | `key` | `{key}` | Presses a key as on the keyboard (the applet's shortcut handler runs). Dear ImGui key names: `"M"`, `"Space"`, `"F1"`, ... |
@@ -276,7 +374,13 @@ work from every language without further glue:
 #include <af/af.hh>
 
 void setup() override {
-  af::commands().add("patch.setDegree", "Set the degree of side {side} to {degree}; returns {degree}.",
+  af::commands().add("patch.setDegree", R"(Set the degree of a side.
+Arguments:
+  side: integer - the side, counted from 0
+  degree: integer, 1 to 9
+Returns:
+  degree: integer - the degree it has now
+Example: {"side": 2, "degree": 5})",
       [this](const af::Json& args, const af::Arrays& arrays) {
         setDegree(args.at("side"), args.at("degree"));   // a missing argument throws: reported as an error
         requestRedraw();                                  // the picture changed
@@ -286,6 +390,20 @@ void setup() override {
       });
 }
 ```
+
+The description is what users read when they ask for help, so it follows a
+fixed layout: a first sentence that says what the command does (it stands
+alone in the list of commands, so keep it under 70 characters), then the
+sections that apply — `Arguments:`, `Arrays:`, `Returns:`, `Returns arrays:` —
+each with one line per name (`  name: kind of value - meaning`, indented by
+two spaces), and `Example:` with the arguments of a typical call as JSON,
+followed by ` + ` and the names of the arrays it sends, if any. The clients
+turn the example into a call in their language. A heading may carry a remark
+(`Arguments (all optional):`), and a section may be a sentence instead of a
+list (`Returns: the number of sides.`). `appletfw.check_help(app.call("help"))`
+lists what leaves the layout — an example that uses an argument the
+description does not name, for instance — and the Python tests run it on the
+applet they are given (`AF_DIST`).
 
 Arrays arrive in `arrays` (`arrays.points("points")`,
 `arrays.get<double>("weights")`, any numeric type is converted) and leave

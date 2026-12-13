@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import textwrap
-
 import numpy as np
+
+from ._help import format_help
 
 
 class CommandError(RuntimeError):
@@ -12,33 +12,6 @@ class CommandError(RuntimeError):
 
     The message is the applet's own, prefixed with the command name.
     """
-
-
-def format_help(commands, pattern=None, width=78):
-    """The text `Applet.help` prints: every command of `commands` (name ->
-    description) whose name contains `pattern`, sorted by name, each name on
-    a line of its own with its description under it, indented and wrapped to
-    `width` columns; a blank line between the groups of names (``camera.*``,
-    ``mesh.*``, ...)."""
-    names = sorted(name for name in commands if pattern is None or pattern.lower() in name.lower())
-    if not names:
-        return f"No command has '{pattern}' in its name ({len(commands)} commands; help() lists all)."
-    indent = "    "
-    lines = []
-    group = None
-    for name in names:
-        if group is not None and name.split(".")[0] != group:
-            lines.append("")
-        group = name.split(".")[0]
-        lines.append(name)
-        # (Choices such as none|mat|base and names such as h-width stay whole.)
-        lines.extend(textwrap.wrap(" ".join(str(commands[name]).split()), max(width, 20),
-                                   initial_indent=indent, subsequent_indent=indent,
-                                   break_long_words=False, break_on_hyphens=False))
-    if pattern is None:
-        lines += ["", f"{len(names)} commands. call(name, args) runs one;",
-                  "help('mesh') lists those with 'mesh' in the name."]
-    return "\n".join(lines)
 
 
 class Applet:
@@ -92,9 +65,15 @@ class Applet:
         self.close()
 
     def help(self, pattern=None, width=78):
-        """Print the applet's commands with what they do: all of them, or
-        those with `pattern` in their name (``app.help("camera")``).  The
-        descriptions are wrapped to `width` columns."""
+        """Print how to use the applet's commands.
+
+        ``app.help()`` says how a command is called — how arguments and
+        arrays are passed, what comes back — and lists the commands, each
+        with a line on what it does.  ``app.help("mesh.set")`` describes that
+        command in full: its arguments, the arrays it takes, what it returns,
+        and an example call; ``app.help("mesh")`` does so for every command
+        with "mesh" in its name.  Lines are wrapped to `width` columns.
+        """
         print(format_help(self.call("help"), pattern, width))
 
     # --- content ------------------------------------------------------------------

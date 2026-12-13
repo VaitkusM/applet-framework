@@ -31,17 +31,56 @@ def png_size(png: bytes):
 def test_help_lists_the_commands(app, capsys):
     commands = app.call("help")
     assert {"mesh.set", "mesh.get", "style.set", "screenshot"} <= set(commands)
+    # Every description of the applet under test follows the layout.
+    assert appletfw.check_help(commands) == []
+    assert set(app.call("help", {"filter": "MESH."})) == {name for name in commands if name.startswith("mesh.")}
+
     app.help()
     out = capsys.readouterr().out
-    # A name on its own line, the description under it, indented and wrapped.
-    assert "\nmesh.set\n    Add or replace" in out
+    assert out.startswith("How to call a command")
+    assert "\n    mesh.set" in out and "Add a triangle mesh to the scene" in out
     assert all(len(line) <= 78 for line in out.splitlines())
-    assert "\n\nmesh." in out  # a blank line before a group of names
+    app.help("mesh.set")
+    out = capsys.readouterr().out
+    assert out.startswith("mesh.set\n    Add a triangle mesh")
+    assert '      app.call("mesh.set", {"name": "m"}, points=points, triangles=triangles)' in out
+    assert "mesh.setField" not in out  # the command of that name, not all that contain it
     app.help("camera")
     out = capsys.readouterr().out
     assert "camera.fit" in out and "mesh.set" not in out
     app.help("nothing-like-this")
     assert "No command" in capsys.readouterr().out
+
+
+def test_the_examples_of_the_descriptions_run(app):
+    """Every example without arrays is a call the applet accepts."""
+    from appletfw._help import parse
+
+    points, triangles, _ = height_field()
+    app.set_mesh("m", points, triangles)
+    app.call("mesh.setField", {"name": "m", "field": "height"}, values=points[:, 2])
+    app.call("lines.set", {"name": "control points"}, points=points[:4])
+    # (The commands every applet has; an applet's own may need a state of their own.)
+    builtin = {"help", "stats", "scene.list", "object.show", "object.handles", "object.moveHandle", "mesh.get",
+               "mesh.getField", "style.set", "style.get", "camera.fit", "camera.set", "camera.get", "camera.project",
+               "edit.selection"}
+    ran = 0
+    for name, description in app.call("help").items():
+        if name not in builtin:
+            continue
+        parsed = parse(description)
+        takes_arrays = any(s["kind"] == "Arrays" for s in parsed["sections"])
+        examples = parsed["examples"] or ([] if any(s["kind"] == "Arguments" for s in parsed["sections"]) else [{"args": {}, "arrays": []}])
+        for example in examples:
+            if takes_arrays or example["arrays"]:
+                continue
+            try:
+                app.call(name, example["args"])
+            except appletfw.CommandError as error:
+                # (object.moveHandle: lines have no handles — the call was understood.)
+                assert name == "object.moveHandle" and "no such handle" in str(error), f"{name}: {error}"
+            ran += 1
+    assert ran >= 10
 
 
 def test_mesh_round_trip(app):

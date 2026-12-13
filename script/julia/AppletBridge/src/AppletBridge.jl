@@ -230,47 +230,238 @@ function call(app::Applet, name::AbstractString, args=(;); arrays...)
     return (; result=get(header, "result", nothing), arrays=reply_arrays)
 end
 
+# --- help -----------------------------------------------------------------------------
+#
+# A description (what the applet's `help` command returns for a command) is
+# text in a fixed layout, see app/include/af/commands.hh of applet-framework:
+#
+#     What the command does.
+#     Arguments:
+#       name: string - what to call it
+#     Arrays:
+#       points: N x 3 numbers - the vertices
+#     Returns arrays:
+#       values: N numbers - one per vertex
+#     Example: {"name": "m"} + points
+
+const HOW_TO_CALL = """
+How to call a command
+
+    call(app, "camera.fit")
+    call(app, "style.set", (; shading="isophotes", wireframe=true))
+        The name of the command, then its arguments as a named tuple (or a
+        Dict with string keys).  Leave out the optional ones you do not want
+        to set.  In the descriptions, [x, y, z] is a vector of three numbers.
+
+    camera = call(app, "camera.get").result
+        What a command "Returns" is the `result` of the reply: a Dict (here
+        camera["distance"], camera["target"], ...), a vector, or nothing.
+
+    call(app, "mesh.set", (; name="m"); points=P, triangles=T)
+        "Arrays" go along as keyword arguments: numeric arrays.  A matrix has
+        one row per point (N x 3); indices count from 0, as in the applet.
+
+    arrays = call(app, "mesh.get", (; name="m")).arrays
+        "Returns arrays": the `arrays` of the reply, a Dict of arrays
+        (arrays["points"], arrays["triangles"]).
+
+    A command that cannot do what it is asked throws a CommandError with the
+    applet's message, and has changed nothing.
+"""
+
+struct HelpSection
+    kind::String                                  # Arguments | Arrays | Returns | Returns arrays
+    heading::String                               # as written, without the colon
+    text::String                                  # what follows the colon on the heading's line
+    items::Vector{Tuple{Vector{String},String}}   # (names, meaning)
+end
+
+struct HelpExample
+    args::Any                 # the arguments (a Dict), or nothing if they are not a JSON object
+    arrays::Vector{String}
+    source::String
+end
+
+"What the command does (lines), its sections and its examples."
+function parse_help(description::AbstractString)
+    text = String[]
+    sections = HelpSection[]
+    examples = HelpExample[]
+    current = nothing
+    for line in split(description, '\n')
+        if isempty(strip(line))
+            current = nothing
+            continue
+        end
+        example = match(r"^Example:\s*(.*)$", line)
+        heading = match(r"^(Arguments|Arrays|Returns arrays|Returns)(\s*\([^)]*\))?:\s*(.*)$", line)
+        if example !== nothing
+            current = nothing
+            source = String(strip(example.captures[1]))
+            parts = split(source, " + "; limit=2)
+            args = try
+                isempty(strip(parts[1])) ? Dict{String,Any}() : JSON.parse(String(parts[1]))
+            catch
+                nothing
+            end
+            arrays = length(parts) == 2 ? [String(strip(a)) for a in split(parts[2], ',') if !isempty(strip(a))] : String[]
+            push!(examples, HelpExample(args isa AbstractDict ? args : nothing, arrays, source))
+        elseif heading !== nothing
+            current = HelpSection(heading.captures[1], heading.captures[1] * something(heading.captures[2], ""),
+                                  String(strip(heading.captures[3])), Tuple{Vector{String},String}[])
+            push!(sections, current)
+        elseif current !== nothing && startswith(line, "  ")
+            item = match(r"^([\w.]+(?:, [\w.]+)*):(?: (.*))?$", strip(line))
+            if item !== nothing
+                push!(current.items, ([String(n) for n in split(item.captures[1], ", ")], String(something(item.captures[2], ""))))
+            elseif !isempty(current.items)      # the meaning goes on
+                names, meaning = current.items[end]
+                current.items[end] = (names, strip(meaning * " " * strip(line)))
+            else
+                current = HelpSection(current.kind, current.heading, strip(current.text * " " * strip(line)), current.items)
+                sections[end] = current
+            end
+        else
+            current = nothing
+            push!(text, String(strip(line)))
+        end
+    end
+    return (; text, sections, examples)
+end
+
+"The first sentence of a description."
+function help_summary(description::AbstractString)
+    text = get(parse_help(description).text, 1, "")
+    sentence = match(r"^(.+?[.!?])(\s|$)", text)
+    return sentence === nothing ? text : String(sentence.captures[1])
+end
+
+# A JSON value as Julia source; an object as a named tuple, its keys in the
+# order in which `source`, the JSON text, has them (the parser does not keep it).
+function julia_literal(value::AbstractDict, source::AbstractString)
+    isempty(value) && return "(;)"
+    place(key) = something(findfirst("\"$key\"", source), 0:0).start
+    keys_in_order = sort!(collect(keys(value)); by=place)
+    return "(; " * join(("$key=$(julia_literal(value[key], source))" for key in keys_in_order), ", ") * ")"
+end
+julia_literal(value::AbstractVector, source::AbstractString) =
+    "[" * join((julia_literal(item, source) for item in value), ", ") * "]"
+julia_literal(value::AbstractString, ::AbstractString) = repr(String(value))
+julia_literal(::Nothing, ::AbstractString) = "nothing"
+julia_literal(value, ::AbstractString) = string(value)
+
+# An example (or a call without arguments) as lines of Julia.
+function julia_call(name, parsed, example)
+    args = example === nothing ? Dict{String,Any}() : example.args
+    arrays = example === nothing ? String[] : example.arrays
+    returned = [n for s in parsed.sections if s.kind == "Returns arrays" for (names, _) in s.items for n in names]
+    returns = any(s -> s.kind == "Returns", parsed.sections)
+    inside = "app, " * repr(String(name))
+    (!isempty(args) || !isempty(arrays)) && (inside *= ", " * julia_literal(args, example.source))
+    isempty(arrays) || (inside *= "; " * join(("$a=$a" for a in arrays), ", "))
+    if !isempty(returned)
+        return ["reply = call($inside)"; ["$a = reply.arrays[$(repr(a))]" for a in returned]]
+    end
+    return [returns ? "result = call($inside).result" : "call($inside)"]
+end
+
+# `text` in lines of at most `width` columns, words kept whole.
+function wrap_help(text::AbstractString, width::Integer, first::AbstractString, rest::AbstractString)
+    lines = String[]
+    line = String(first)
+    empty = true
+    for word in split(text)
+        if !empty && length(line) + 1 + length(word) > max(width, 30)
+            push!(lines, line)
+            line = String(rest)
+            empty = true
+        end
+        line = empty ? line * word : line * " " * word
+        empty = false
+    end
+    push!(lines, empty ? String(rstrip(line)) : line)
+    return lines
+end
+
+"One command for a reader: its name, then what it does, its sections and an example call."
+function format_command(name::AbstractString, description::AbstractString; width::Integer=78)
+    parsed = parse_help(description)
+    indent = "    "
+    lines = [String(name)]
+    for text in parsed.text
+        append!(lines, wrap_help(text, width, indent, indent))
+    end
+    for section in parsed.sections
+        append!(lines, wrap_help(rstrip(section.heading * ": " * section.text), width, indent, indent * "  "))
+        column = min(maximum((length(join(names, ", ")) for (names, _) in section.items); init=0), 18)
+        for (names, meaning) in section.items
+            label = join(names, ", ")
+            first = indent * "  " * rpad(label, column) * "  "
+            if length(label) > column       # a long label gets a line of its own
+                push!(lines, indent * "  " * label)
+                first = indent * "  " * " "^column * "  "
+            end
+            append!(lines, wrap_help(meaning, width, first, indent * "  " * " "^column * "  "))
+        end
+    end
+    takes = any(s -> s.kind in ("Arguments", "Arrays"), parsed.sections)
+    examples = isempty(parsed.examples) ? (takes ? [] : [nothing]) : parsed.examples
+    if !isempty(examples)
+        push!(lines, indent * "Example:")
+        for example in examples
+            if example !== nothing && example.args === nothing
+                push!(lines, indent * "  " * example.source)
+            else
+                append!(lines, [indent * "  " * line for line in julia_call(name, parsed, example)])
+            end
+        end
+    end
+    return join(lines, "\n")
+end
+
 """
     AppletBridge.help([io], app, [pattern]; width=78)
 
-Print the applet's commands with what they do: all of them, or those with
-`pattern` in their name (`AppletBridge.help(app, "camera")`). Each name is
-on a line of its own, its description under it, indented and wrapped to
-`width` columns; a blank line separates the groups of names (`camera.*`,
-`mesh.*`, ...).
+Print how to use the applet's commands.
+
+`help(app)` says how a command is called — how arguments and arrays are
+passed, what comes back — and lists the commands, each with a line on what
+it does. `help(app, "mesh.set")` describes that command in full: its
+arguments, the arrays it takes, what it returns, and an example call;
+`help(app, "mesh")` does so for every command with "mesh" in its name.
+Lines are wrapped to `width` columns.
 """
 function help(io::IO, app::Applet, pattern::Union{Nothing,AbstractString}=nothing; width::Integer=78)
-    commands = call(app, "help").result
-    names = sort!([String(name) for name in keys(commands)
-                   if pattern === nothing || occursin(lowercase(pattern), lowercase(String(name)))])
+    commands = Dict(String(name) => String(text) for (name, text) in call(app, "help").result)
+    names = pattern === nothing ? sort!(collect(keys(commands))) :
+            haskey(commands, pattern) ? [String(pattern)] :
+            sort!([name for name in keys(commands) if occursin(lowercase(pattern), lowercase(name))])
     if isempty(names)
         println(io, "No command has '", pattern, "' in its name (", length(commands),
                 " commands; help(app) lists all).")
         return
     end
-    indent = "    "
+    if pattern !== nothing
+        println(io, join((format_command(name, commands[name]; width) for name in names), "\n\n"))
+        println(io)
+        println(io, "help(app) says how to call a command, and lists all of them.")
+        return
+    end
+    println(io, HOW_TO_CALL)
+    println(io, "Commands")
+    println(io)
+    column = maximum(length, names)
     group = nothing
     for name in names
         prefix = first(split(name, '.'))
         group !== nothing && prefix != group && println(io)
         group = prefix
-        println(io, name)
-        # Words are kept whole (choices such as none|mat|base, names such as h-width).
-        line = indent
-        for word in split(string(commands[name]))
-            if line != indent && length(line) + 1 + length(word) > max(width, 20)
-                println(io, line)
-                line = indent
-            end
-            line = line == indent ? indent * word : line * " " * word
-        end
-        line != indent && println(io, line)
+        foreach(line -> println(io, line),
+                wrap_help(help_summary(commands[name]), width, "    " * rpad(name, column) * "  ", " "^(column + 6)))
     end
-    if pattern === nothing
-        println(io)
-        println(io, length(names), " commands. call(app, name, args) runs one;")
-        println(io, "help(app, \"mesh\") lists those with 'mesh' in the name.")
-    end
+    println(io)
+    println(io, length(names), " commands.  help(app, \"mesh.set\") describes one in full, with its")
+    println(io, "arguments and an example; help(app, \"mesh\") all with \"mesh\" in their name.")
 end
 help(app::Applet, pattern::Union{Nothing,AbstractString}=nothing; width::Integer=78) =
     help(stdout, app, pattern; width=width)

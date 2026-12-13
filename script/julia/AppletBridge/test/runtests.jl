@@ -123,12 +123,25 @@ else
             @test_throws CommandError get_mesh(app, "missing")
             @test_throws CommandError style!(app; shadng="field")
             @test call(app, "stats").result["objects"] >= 1
+            # help(app): how to call, then a line per command; help(app, name): one in full.
             listing = sprint(AppletBridge.help, app)
-            @test occursin(r"^mesh\.set\n    Add or replace"m, listing)
+            @test startswith(listing, "How to call a command")
+            @test occursin(r"^    mesh\.set +Add a triangle mesh to the scene"m, listing)
             @test all(length(line) <= 78 for line in split(listing, '\n'))
-            @test occursin("\n\nmesh.", listing)                      # a blank line before a group
-            only_camera = sprint(io -> AppletBridge.help(io, app, "camera"))
-            @test occursin("camera.fit", only_camera) && !occursin("mesh.set", only_camera)
+            one = sprint(io -> AppletBridge.help(io, app, "mesh.set"))
+            @test startswith(one, "mesh.set\n    Add a triangle mesh")
+            @test occursin("      points     N x 3 numbers - the vertices", one)
+            @test occursin("      call(app, \"mesh.set\", (; name=\"m\"); points=points, triangles=triangles)", one)
+            @test !occursin("mesh.setField", one)
+            got = sprint(io -> AppletBridge.help(io, app, "mesh.get"))
+            @test occursin("      reply = call(app, \"mesh.get\", (; name=\"m\"))\n      points = reply.arrays[\"points\"]", got)
+            camera = sprint(io -> AppletBridge.help(io, app, "camera"))
+            @test occursin("camera.fit\n", camera) && !occursin("mesh.set", camera)
+            @test occursin("      result = call(app, \"camera.get\").result", camera)
+            # The arguments of an example keep the order in which they are written.
+            @test occursin("call(app, \"camera.set\", (; direction=[0, 0, -1], up=[0, 1, 0], distance=5))", camera)
+            @test occursin("call(app, \"object.show\", (; name=\"m\", visible=false))",
+                           sprint(io -> AppletBridge.help(io, app, "object.show")))
             @test occursin("No command", sprint(io -> AppletBridge.help(io, app, "nothing-like-this")))
         finally
             close(app)

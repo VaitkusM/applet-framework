@@ -7,11 +7,38 @@
 // registry, so a command registered here is immediately available in every
 // language:
 //
-//   af::commands().add("patch.setDegree", "Set the degree of side `side`.",
+//   af::commands().add("patch.setDegree", R"(Set the degree of a side.
+//   Arguments:
+//     side: integer - the side, counted from 0
+//     degree: integer, 1 to 9
+//   Example: {"side": 0, "degree": 3})",
 //       [this](const af::Json& args, const af::Arrays&) {
 //         setDegree(args.at("side"), args.at("degree"));
 //         return af::Reply{};
 //       });
+//
+// The description is what a user of the command reads (the "help" command,
+// help() in Python and Julia), so it says how to call it, in this layout:
+//
+//   What the command does, in a sentence or two.
+//   Arguments:                    (leave the section out if there are none;
+//     name: type - meaning         "Arguments (all optional):" and the like
+//     a, b: type - meaning         are fine as headings)
+//   Arrays:                       the arrays it takes
+//     points: N x 3 numbers - ...
+//   Returns:                      the keys of the result, as a list like the
+//     key: type - meaning         arguments, or a sentence on the same line
+//   Returns arrays:               the arrays it gives back
+//     values: N numbers - ...
+//   Example: {"name": "m"} + points, triangles
+//
+// The types are those of JSON, in plain words: string, number, integer, true
+// or false, [x, y, z], a list.  "Example:" is followed by the arguments of a
+// typical call as JSON and, after " + ", the names of the arrays sent along;
+// the clients show it as a call in their own language.  Every argument and
+// array of the example must be one that the sections name (the tests of the
+// Python client check that for the applet they run).  Paragraphs of plain
+// text may stand anywhere.
 //
 // See docs/scripting.md for the built-in commands and the wire format.
 #pragma once
@@ -87,8 +114,9 @@ using Command = std::function<Reply(const Json& args, const Arrays& arrays)>;
 
 class CommandRegistry {
 public:
-  // Register (or replace) a command.  `help` is a one-line description shown
-  // by the built-in "help" command.
+  // Register (or replace) a command.  `help` is its description for users, in
+  // the layout given at the top of this file; the built-in "help" command
+  // returns it.
   void add(std::string name, std::string help, Command command);
   bool has(std::string_view name) const { return commands_.find(name) != commands_.end(); }
   // Run a command.  Throws af::Error for an unknown name; exceptions thrown by

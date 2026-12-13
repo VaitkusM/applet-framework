@@ -20,8 +20,9 @@ See docs/scripting.md of applet-framework for the commands.
 """
 
 from ._applet import Applet, CommandError
+from ._help import check_help, format_help
 
-__all__ = ["Applet", "CommandError", "connect", "serve"]
+__all__ = ["Applet", "CommandError", "check_help", "connect", "format_help", "serve"]
 __version__ = "0.1.0"
 
 

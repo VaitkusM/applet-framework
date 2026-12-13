@@ -19,7 +19,7 @@ const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`
 
 // The modules of appletfw that are needed in the browser (af_add_applet copies
 // the package to py/appletfw/).
-const APPLETFW_FILES = ['__init__.py', '_applet.py', '_wire.py', '_transport_js.py'];
+const APPLETFW_FILES = ['__init__.py', '_applet.py', '_help.py', '_wire.py', '_transport_js.py'];
 
 const STYLE = `
   #af-python { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column;
@@ -56,7 +56,7 @@ function createConsole() {
       <button class="af-python-toggle" title="Collapse or expand the console">▾</button>
     </header>
     <div class="af-python-body">
-      <textarea spellcheck="false" autocapitalize="off" placeholder="# \`app\` is this applet, e.g.\napp.help()"></textarea>
+      <textarea spellcheck="false" autocapitalize="off" placeholder="# \`app\` is this applet. To see what it can do:\napp.help()"></textarea>
       <pre></pre>
     </div>`;
   document.body.append(panel);

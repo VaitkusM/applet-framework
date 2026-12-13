@@ -5,7 +5,8 @@
 //   const { result, arrays } = applet.call('mesh.get', { name: 'bunny' });
 //
 // The running applet is also available as `window.af`, which makes it easy to
-// try commands in the browser console:  af.call('help').result
+// try commands in the browser console:  af.help()  lists them and says how
+// they are called,  af.help('mesh.set')  describes one.
 //
 // A page that embeds the applet in an <iframe> can call commands with
 // postMessage; see `listenForMessages` below and embed.js.
@@ -94,6 +95,69 @@ export class Applet {
       at += pad8(bytes);
     }
     return result;
+  }
+
+  // How to use the commands, as text (and printed to the console): without
+  // `pattern` how a command is called and a line on each; with the name of a
+  // command, or a text that names contain, those commands in full.  A
+  // description comes from the applet as written (see af/commands.hh), with
+  // its example as a call in JavaScript.
+  help(pattern) {
+    const commands = this.call('help').result;
+    const names = Object.keys(commands).sort();
+    const chosen = pattern === undefined ? names
+      : pattern in commands ? [pattern]
+      : names.filter((name) => name.toLowerCase().includes(String(pattern).toLowerCase()));
+    let text;
+    if (chosen.length === 0) {
+      text = `No command has '${pattern}' in its name (${names.length} commands; af.help() lists all).`;
+    } else if (pattern === undefined) {
+      const width = Math.max(...names.map((name) => name.length));
+      text = `How to call a command
+
+    af.call('camera.fit')
+    af.call('style.set', { shading: 'isophotes', wireframe: true })
+        The name of the command, then its arguments as an object. Leave out
+        the optional ones you do not want to set.
+
+    const camera = af.call('camera.get').result
+        What a command "Returns" is the \`result\` of the reply.
+
+    af.call('mesh.set', { name: 'm' }, { points: P, triangles: T })
+        "Arrays" go along as typed arrays in a third argument. Give a
+        two-dimensional one its shape: P.shape = [n, 3].
+
+    const { points, triangles } = af.call('mesh.get', { name: 'm' }).arrays
+        "Returns arrays": the \`arrays\` of the reply, typed arrays with a
+        \`shape\`.
+
+    A command that cannot do what it is asked throws an Error with the
+    applet's message, and has changed nothing.
+
+Commands
+
+` + names.map((name) => `    ${name.padEnd(width)}  ${commands[name].split('\n')[0].replace(/^(.+?[.!?])\s.*$/, '$1')}`).join('\n') +
+        `\n\n${names.length} commands. af.help('mesh.set') describes one in full; af.help('mesh') all with 'mesh' in their name.`;
+    } else {
+      const entry = (name) => {
+        const returnsArrays = /^Returns arrays/m.test(commands[name]);
+        const returns = /^Returns(?! arrays)/m.test(commands[name]);
+        const lines = commands[name].split('\n').map((line) => {
+          const example = /^Example:\s*(.*)$/.exec(line);
+          if (!example) return '    ' + line;
+          const [args, arrays] = example[1].split(' + ');
+          const parts = [`'${name}'`];
+          if (args.trim() !== '{}' && args.trim() !== '' || arrays) parts.push(args.trim() || '{}');
+          if (arrays) parts.push(`{ ${arrays.trim()} }`);
+          const call = `af.call(${parts.join(', ')})`;
+          return '    Example: ' + (returnsArrays ? `const arrays = ${call}.arrays` : returns ? `const result = ${call}.result` : call);
+        });
+        return [name, ...lines].join('\n');
+      };
+      text = chosen.map(entry).join('\n\n');
+    }
+    console.log(text);
+    return text;
   }
 
   // A screenshot of the applet as a PNG Blob.

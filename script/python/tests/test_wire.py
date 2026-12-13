@@ -131,28 +131,89 @@ def test_serve_times_out_helpfully(tmp_path):
 
 
 def test_help_is_formatted_for_reading():
-    from appletfw._applet import format_help
+    from appletfw import check_help, format_help
+    from appletfw._help import format_command, parse, summary
 
     commands = {
-        "patch.show": "Switch what is drawn: any of {ribbonNets, ribbonSurfaces, templateOverlay: "
-        "none|mat|previousDepth|base, a-very-long-hyphenated-option-name, tab: patch|ribbons|inspect|view}.",
-        "camera.fit": "Frames the whole scene",
-        "camera.set": "Set any of {target, direction}",
-        "help": "List all commands",
+        "mesh.set": "Add a triangle mesh to the scene. An object of the same name is replaced.\n"
+        "Arguments:\n  name: string - what to call it\n  color: [r, g, b], optional - each from 0 to 1\n"
+        "Arrays:\n  points: N x 3 numbers - the vertices\n  triangles: M x 3 integers - the rows of the vertices\n"
+        'Example: {"name": "m", "color": [1, 0, 0.5]} + points, triangles',
+        "mesh.get": "Get a mesh.\nArguments:\n  name: string - the mesh\n"
+        "Returns arrays:\n  points: N x 3 numbers - the vertices\n  triangles: M x 3 integers\n"
+        'Example: {"name": "m"}',
+        "camera.get": "Get the camera.\nReturns:\n  target, direction, up: [x, y, z]\n  distance: number",
+        "camera.fit": "Frame the whole scene.",
+        "patch.show": "Switch what is drawn.\nArguments (all optional):\n"
+        "  templateOverlay: none|mat|previousDepth|base or a-very-long-hyphenated-option-name, whichever fits the "
+        "purpose of the picture best\n  on: true or false\n"
+        'Example: {"on": true, "templateOverlay": null}',
     }
-    text = format_help(commands, width=50)
-    lines = text.splitlines()
-    # Sorted, each name on its own line, groups separated by a blank line.
-    assert lines[:5] == ["camera.fit", "    Frames the whole scene", "camera.set", "    Set any of {target, direction}", ""]
-    assert lines[5:7] == ["help", "    List all commands"]
-    assert lines[8] == "patch.show"
-    body = lines[9:-3]
-    assert len(body) > 2 and all(line.startswith("    ") and len(line) <= 50 for line in body)
-    # Words are not cut: choices and hyphenated names stay whole.
-    assert any("none|mat|previousDepth|base," in line for line in body)
-    assert any("a-very-long-hyphenated-option-name," in line for line in body)
-    assert " ".join(line.strip() for line in body) == commands["patch.show"]
-    assert lines[-2].startswith("4 commands.") and lines[-3] == ""
-    # A pattern selects by name, whatever the case.
-    assert format_help(commands, "CAMERA").splitlines() == lines[:4]
+    assert check_help(commands) == []
+
+    parsed = parse(commands["mesh.set"])
+    assert [s["kind"] for s in parsed["sections"]] == ["Arguments", "Arrays"]
+    assert parsed["sections"][0]["items"][1] == (["color"], "[r, g, b], optional - each from 0 to 1")
+    assert parsed["examples"] == [{"args": {"name": "m", "color": [1, 0, 0.5]}, "arrays": ["points", "triangles"],
+                                   "source": '{"name": "m", "color": [1, 0, 0.5]} + points, triangles'}]
+    assert parse(commands["camera.get"])["sections"][0]["items"][0] == (["target", "direction", "up"], "[x, y, z]")
+    assert summary(commands["mesh.set"]) == "Add a triangle mesh to the scene."
+
+    # One command in full: the sections with their items in a column, the example as a Python call.
+    assert format_command("mesh.set", commands["mesh.set"], width=60).splitlines() == [
+        "mesh.set",
+        "    Add a triangle mesh to the scene. An object of the same",
+        "    name is replaced.",
+        "    Arguments:",
+        "      name   string - what to call it",
+        "      color  [r, g, b], optional - each from 0 to 1",
+        "    Arrays:",
+        "      points     N x 3 numbers - the vertices",
+        "      triangles  M x 3 integers - the rows of the vertices",
+        "    Example:",
+        '      app.call("mesh.set", {"name": "m", "color": [1, 0, 0.5]}, points=points, triangles=triangles)',
+    ]
+    # What comes back shapes the call: arrays, a result, or neither; no arguments, no dict.
+    assert format_command("mesh.get", commands["mesh.get"]).splitlines()[-4:] == [
+        "    Example:",
+        '      result, arrays = app.call("mesh.get", {"name": "m"}, return_arrays=True)',
+        '      points = arrays["points"]',
+        '      triangles = arrays["triangles"]',
+    ]
+    assert format_command("camera.get", commands["camera.get"]).splitlines()[-2:] == [
+        "    Example:", '      result = app.call("camera.get")']
+    assert format_command("camera.fit", commands["camera.fit"]).splitlines() == [
+        "camera.fit", "    Frame the whole scene.", "    Example:", '      app.call("camera.fit")']
+    # Wrapped without cutting words; JSON values as Python's.
+    show = format_command("patch.show", commands["patch.show"], width=64).splitlines()
+    assert all(len(line) <= 64 for line in show[:-1]) and len(show) > 8
+    assert any("none|mat|previousDepth|base" in line for line in show)
+    assert any("a-very-long-hyphenated-option-name," in line for line in show)
+    assert show[-1] == '      app.call("patch.show", {"on": True, "templateOverlay": None})'
+
+    # help(): how to call, then a line per command, grouped.
+    text = format_help(commands)
+    assert text.startswith("How to call a command") and 'app.call("mesh.set", {"name": "m"}, points=P' in text
+    index = text[text.index("\nCommands\n"):].splitlines()
+    assert index[3:6] == ["    camera.fit  Frame the whole scene.", "    camera.get  Get the camera.", ""]
+    assert index[6] == "    mesh.get    Get a mesh."
+    assert "5 commands." in text
+    # help(name): that command; help(text): all with it in the name, whatever the case.
+    assert format_help(commands, "mesh.get").startswith("mesh.get\n") and "mesh.set\n" not in format_help(commands, "mesh.get")
+    both = format_help(commands, "MESH")
+    assert "mesh.get\n" in both and "mesh.set\n" in both and "camera" not in both.split("help()")[0]
     assert format_help(commands, "zzz").startswith("No command has 'zzz'")
+
+
+def test_descriptions_that_leave_the_layout_are_reported():
+    from appletfw import check_help
+
+    assert check_help({"a": "Arguments:\n  x: number\nExample: {\"x\": 1}"}) == ["a: does not say what it does"]
+    assert check_help({"a": "Does it.\nArguments:\n  x: number"}) == ["a: takes arguments or arrays but gives no example"]
+    assert check_help({"a": "Does it.\nArguments:\n  x: number\nExample: {x: 1}"}) == [
+        "a: the example is not a JSON object: {x: 1}"]
+    assert check_help({"a": "Does it.\nArguments:\n  x: number\nExample: {\"y\": 1} + points"}) == [
+        "a: the example uses the argument 'y', which is not described",
+        "a: the example sends the array 'points', which is not described"]
+    assert check_help({"a": "Does it.\nReturns:"}) == ["a: the section 'Returns' is empty"]
+    assert check_help({"a": "Does it.", "b": "Does it.\nReturns: a number."}) == []

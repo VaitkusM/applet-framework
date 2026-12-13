@@ -160,7 +160,10 @@ Every applet understands the [built-in commands](scripting.md). To add your
 own, register it in `setup()`:
 
 ```cpp
-af::commands().add("knot.set", "Set the knot type: {p, q}.",
+af::commands().add("knot.set", R"(Set the type of the knot.
+Arguments:
+  p, q: integers, 1 to 7 - the windings around the axis and around the tube
+Example: {"p": 2, "q": 3})",
     [this](const af::Json& args, const af::Arrays&) {
       setKnot(args.at("p"), args.at("q"));
       requestRedraw();
@@ -168,7 +171,9 @@ af::commands().add("knot.set", "Set the knot type: {p, q}.",
     });
 ```
 
-It is then callable from JavaScript, Python and Julia without further work.
+It is then callable from JavaScript, Python and Julia without further work,
+and its description is what `help` shows there — see
+[Scripting](scripting.md#adding-commands-to-an-applet) for its layout.
 
 ## 3. Build and run
 

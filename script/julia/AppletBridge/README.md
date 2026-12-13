@@ -60,7 +60,8 @@ set_points!(app, name, points; color=nothing, size=nothing)
 style!(app; options...)                        # set display options; returns all of them
 fit!(app)                                      # frame the scene
 png = screenshot(app)                          # Vector{UInt8}: a PNG file
-AppletBridge.help(app)                         # print the applet's commands
+AppletBridge.help(app)                         # how commands are called, and the list of them
+AppletBridge.help(app, "mesh.set")             # one command: arguments, arrays, result, an example
 close(app)
 ```
 

@@ -47,7 +47,8 @@ app.set_points(name, points, color=None, size=None)
 app.style(**options)                          # set display options; returns all of them
 app.fit()                                     # frame the scene
 png = app.screenshot()                        # bytes of a PNG file
-app.help()                                    # print the applet's commands
+app.help()                                    # how commands are called, and the list of them
+app.help("mesh.set")                          # one command: arguments, arrays, result, an example
 app.close()                                   # or:  with appletfw.serve(...) as app:
 ```
 
