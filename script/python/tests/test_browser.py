@@ -32,7 +32,16 @@ def test_help_lists_the_commands(app, capsys):
     commands = app.call("help")
     assert {"mesh.set", "mesh.get", "style.set", "screenshot"} <= set(commands)
     app.help()
-    assert "mesh.set" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    # A name on its own line, the description under it, indented and wrapped.
+    assert "\nmesh.set\n    Add or replace" in out
+    assert all(len(line) <= 78 for line in out.splitlines())
+    assert "\n\nmesh." in out  # a blank line before a group of names
+    app.help("camera")
+    out = capsys.readouterr().out
+    assert "camera.fit" in out and "mesh.set" not in out
+    app.help("nothing-like-this")
+    assert "No command" in capsys.readouterr().out
 
 
 def test_mesh_round_trip(app):

@@ -139,7 +139,7 @@ of the connection. The full interface:
 | `app.set_lines(name, points=None, *, segments=None, closed=False, color=None, width=None)` | A polyline, or separate segments. |
 | `app.set_points(name, points, *, color=None, size=None)` | A point set. |
 | `app.style(**options)` | Set display options; returns all of them. |
-| `app.fit()`, `app.screenshot()`, `app.help()` | Frame the scene; PNG bytes; print the commands. |
+| `app.fit()`, `app.screenshot()`, `app.help()` | Frame the scene; PNG bytes; print the commands with what they do (`app.help("camera")`: those with "camera" in the name). |
 | `app.close()`, `with appletfw.serve(...) as app:` | Disconnect and stop the servers. |
 | `appletfw.CommandError` | Raised when the applet rejects a command. |
 
@@ -189,7 +189,7 @@ close(app)
 | `set_lines!(app, name, points; closed, color, width)`, `set_lines!(app, name; segments, ...)` | A polyline, or separate segments. |
 | `set_points!(app, name, points; color, size)` | A point set. |
 | `style!(app; options...)` | Set display options; returns all of them. |
-| `fit!(app)`, `screenshot(app)`, `AppletBridge.help(app)` | Frame the scene; PNG bytes; print the commands. |
+| `fit!(app)`, `screenshot(app)`, `AppletBridge.help(app)` | Frame the scene; PNG bytes; print the commands with what they do (`AppletBridge.help(app, "camera")`: those with "camera" in the name). |
 | `close(app)` | Disconnect and stop the server. |
 | `CommandError` | Thrown when the applet rejects a command. |
 

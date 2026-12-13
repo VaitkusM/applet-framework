@@ -123,7 +123,13 @@ else
             @test_throws CommandError get_mesh(app, "missing")
             @test_throws CommandError style!(app; shadng="field")
             @test call(app, "stats").result["objects"] >= 1
-            @test occursin(r"^mesh\.set +Add or replace mesh"m, sprint(AppletBridge.help, app))
+            listing = sprint(AppletBridge.help, app)
+            @test occursin(r"^mesh\.set\n    Add or replace"m, listing)
+            @test all(length(line) <= 78 for line in split(listing, '\n'))
+            @test occursin("\n\nmesh.", listing)                      # a blank line before a group
+            only_camera = sprint(io -> AppletBridge.help(io, app, "camera"))
+            @test occursin("camera.fit", only_camera) && !occursin("mesh.set", only_camera)
+            @test occursin("No command", sprint(io -> AppletBridge.help(io, app, "nothing-like-this")))
         finally
             close(app)
         end

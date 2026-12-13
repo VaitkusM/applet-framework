@@ -128,3 +128,31 @@ def test_serve_times_out_helpfully(tmp_path):
         appletfw.serve(tmp_path, open_browser=lambda url: None, timeout=0.2)
     with pytest.raises(FileNotFoundError):
         appletfw.serve(tmp_path / "missing", open_browser=False)
+
+
+def test_help_is_formatted_for_reading():
+    from appletfw._applet import format_help
+
+    commands = {
+        "patch.show": "Switch what is drawn: any of {ribbonNets, ribbonSurfaces, templateOverlay: "
+        "none|mat|previousDepth|base, a-very-long-hyphenated-option-name, tab: patch|ribbons|inspect|view}.",
+        "camera.fit": "Frames the whole scene",
+        "camera.set": "Set any of {target, direction}",
+        "help": "List all commands",
+    }
+    text = format_help(commands, width=50)
+    lines = text.splitlines()
+    # Sorted, each name on its own line, groups separated by a blank line.
+    assert lines[:5] == ["camera.fit", "    Frames the whole scene", "camera.set", "    Set any of {target, direction}", ""]
+    assert lines[5:7] == ["help", "    List all commands"]
+    assert lines[8] == "patch.show"
+    body = lines[9:-3]
+    assert len(body) > 2 and all(line.startswith("    ") and len(line) <= 50 for line in body)
+    # Words are not cut: choices and hyphenated names stay whole.
+    assert any("none|mat|previousDepth|base," in line for line in body)
+    assert any("a-very-long-hyphenated-option-name," in line for line in body)
+    assert " ".join(line.strip() for line in body) == commands["patch.show"]
+    assert lines[-2].startswith("4 commands.") and lines[-3] == ""
+    # A pattern selects by name, whatever the case.
+    assert format_help(commands, "CAMERA").splitlines() == lines[:4]
+    assert format_help(commands, "zzz").startswith("No command has 'zzz'")

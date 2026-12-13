@@ -231,18 +231,49 @@ function call(app::Applet, name::AbstractString, args=(;); arrays...)
 end
 
 """
-    AppletBridge.help([io], app)
+    AppletBridge.help([io], app, [pattern]; width=78)
 
-Print the applet's commands, one per line.
+Print the applet's commands with what they do: all of them, or those with
+`pattern` in their name (`AppletBridge.help(app, "camera")`). Each name is
+on a line of its own, its description under it, indented and wrapped to
+`width` columns; a blank line separates the groups of names (`camera.*`,
+`mesh.*`, ...).
 """
-function help(io::IO, app::Applet)
+function help(io::IO, app::Applet, pattern::Union{Nothing,AbstractString}=nothing; width::Integer=78)
     commands = call(app, "help").result
-    width = maximum(length, keys(commands))
-    for name in sort!(collect(keys(commands)))
-        println(io, rpad(name, width), "  ", commands[name])
+    names = sort!([String(name) for name in keys(commands)
+                   if pattern === nothing || occursin(lowercase(pattern), lowercase(String(name)))])
+    if isempty(names)
+        println(io, "No command has '", pattern, "' in its name (", length(commands),
+                " commands; help(app) lists all).")
+        return
+    end
+    indent = "    "
+    group = nothing
+    for name in names
+        prefix = first(split(name, '.'))
+        group !== nothing && prefix != group && println(io)
+        group = prefix
+        println(io, name)
+        # Words are kept whole (choices such as none|mat|base, names such as h-width).
+        line = indent
+        for word in split(string(commands[name]))
+            if line != indent && length(line) + 1 + length(word) > max(width, 20)
+                println(io, line)
+                line = indent
+            end
+            line = line == indent ? indent * word : line * " " * word
+        end
+        line != indent && println(io, line)
+    end
+    if pattern === nothing
+        println(io)
+        println(io, length(names), " commands. call(app, name, args) runs one;")
+        println(io, "help(app, \"mesh\") lists those with 'mesh' in the name.")
     end
 end
-help(app::Applet) = help(stdout, app)
+help(app::Applet, pattern::Union{Nothing,AbstractString}=nothing; width::Integer=78) =
+    help(stdout, app, pattern; width=width)
 
 # --- content --------------------------------------------------------------------------
 
