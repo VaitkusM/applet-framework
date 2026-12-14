@@ -8,7 +8,7 @@
 
 namespace af::panels {
 
-bool display(Style& style, std::span<const char* const> fields) {
+bool display(Style& style, std::span<const char* const> fields, bool controlNetToggle) {
   static constexpr const char* kDefaultFields[] = {"mean", "gauss"};
   if (fields.empty()) fields = kDefaultFields;
   bool changed = false;
@@ -25,8 +25,10 @@ bool display(Style& style, std::span<const char* const> fields) {
   changed |= ImGui::Checkbox("Solid", &style.solid);
   ImGui::SameLine();
   changed |= ImGui::Checkbox("Wireframe", &style.wireframe);
-  ImGui::SameLine();
-  changed |= ImGui::Checkbox("Control net", &style.handles);
+  if (controlNetToggle) {
+    ImGui::SameLine();
+    changed |= ImGui::Checkbox("Control net", &style.handles);
+  }
 
   if (style.shading == Shading::Field) {
     if (ImGui::BeginCombo("Field", style.field.c_str())) {

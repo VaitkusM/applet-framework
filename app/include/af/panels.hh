@@ -12,7 +12,10 @@ namespace af::panels {
 // Shading mode, solid / wireframe / control net toggles, and the options of
 // the selected mode (field, colour map and range; slicing direction and
 // density).  `fields` lists the scalar fields offered for Shading::Field.
-bool display(Style& style, std::span<const char* const> fields = {});
+// `controlNetToggle`: whether the "Control net" checkbox (Style::handles) is
+// among them — an applet with its own switches for its control structures
+// leaves it out.
+bool display(Style& style, std::span<const char* const> fields = {}, bool controlNetToggle = true);
 
 // How control structures and curves are drawn: as spheres and cylinders or
 // as flat dots and lines, their sizes (kept within af::limits) and opacity.
