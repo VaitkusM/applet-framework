@@ -70,6 +70,7 @@ read [docs/creating-an-applet.md](docs/creating-an-applet.md).
 - [applet-simple3d](https://github.com/VaitkusM/applet-simple3d) — a minimal 3D viewer for meshes and Bézier surfaces
 - [applet-multisided](https://github.com/VaitkusM/applet-multisided) — a viewer and editor for ribbon-based multi-sided surface patches
 - [applet-curves](https://github.com/VaitkusM/applet-curves) — free-form curves in the plane with their blending functions and knots: the framework's 2D side
+- [applet-polyhedral](https://github.com/VaitkusM/applet-polyhedral) — polyhedral design: a smooth surface of one multi-sided patch per face of a polyhedral cage, computed by a Scheme program that can be changed while the applet runs
 
 ## Licence
 
