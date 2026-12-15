@@ -51,11 +51,15 @@ export function findChrome() {
   return found;
 }
 
-// Start headless Chrome; resolves to the puppeteer Browser.
+// Start headless Chrome; resolves to the puppeteer Browser.  Call its
+// close() when done.  Should the script end without that — an exception, a
+// signal, even a kill — Chrome goes too: it is driven over a pipe, and exits
+// when the pipe's other end does.
 export function launch() {
   return puppeteer.launch({
     executablePath: findChrome(),
     headless: true,
+    pipe: true,
     // Software GL where there is no GPU (CI); harmless elsewhere.
     args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'],
   });

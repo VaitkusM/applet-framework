@@ -20,12 +20,23 @@ const CHROME = findfirst(isfile, Dict(path => path for path in [
 
 # For serve(open_browser=...): show the page in a headless Chrome of its own.
 const browsers = Base.Process[]
+# They are closed at the end of the tests; this is for a run that does not
+# get there (an error outside a test set).
+atexit(() -> foreach(kill, browsers))
 function open_headless(url)
     profile = mktempdir()
-    push!(browsers, run(pipeline(
-        `$CHROME --headless=new --window-size=1024,768 --user-data-dir=$profile --no-first-run --no-sandbox
-                 --enable-unsafe-swiftshader --ignore-gpu-blocklist $url`;
-        stdout=devnull, stderr=devnull); wait=false))
+    options = `--headless=new --window-size=1024,768 --user-data-dir=$profile --no-first-run --no-sandbox
+               --enable-unsafe-swiftshader --ignore-gpu-blocklist $url`
+    if isfile("/bin/sh")
+        # Chrome leaves when its debugging pipe (descriptor 3) is closed.
+        # That pipe is made the one from this process, so that Chrome goes
+        # when the tests do, however they end — a kill included (which is
+        # what an interrupted Pkg.test() does to them).
+        command = `/bin/sh -c 'exec "$0" "$@" 3<&0 4>/dev/null' $CHROME --remote-debugging-pipe $options`
+        push!(browsers, open(pipeline(command; stdout=devnull, stderr=devnull), "w"))
+    else
+        push!(browsers, run(pipeline(`$CHROME $options`; stdout=devnull, stderr=devnull); wait=false))
+    end
 end
 
 # A bumpy n×n grid: points (N×3), triangles (M×3, 1-based) and the height of each point.
