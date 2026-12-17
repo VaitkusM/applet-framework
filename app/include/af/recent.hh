@@ -13,6 +13,7 @@
 //   recent.restore();                      // in setup()
 //   recent.add(file, false);               // after a file was opened
 //   for (const auto& entry : recent.entries()) ...   // the menu
+//   recent.remove(index);                  // one entry off the list
 //
 // The list is one per applet (keys "recent" and "recent.<n>" of remember()).
 #pragma once
@@ -35,7 +36,7 @@ public:
     std::string data;     // the bytes of the file
   };
 
-  static constexpr std::size_t kMaxEntries = 8;
+  static constexpr std::size_t kMaxEntries = 20;
   static constexpr std::size_t kMaxStoredFile = 512 * 1024, kMaxStoredTotal = 1536 * 1024;
 
   // Most recent first.
@@ -55,11 +56,13 @@ public:
       from = end + 1;
       if (line.size() > 2 && line[0] == 'S' && line[1] == ' ') {
         entries_.push_back({line.substr(2), true, {}});
-      } else if (line.size() > 4 && line[0] == 'F' && line[1] == ' ' && line[3] == ' ') {
-        const int slot = line[2] - '0';
-        if (slot < 0 || slot >= int(kMaxEntries)) continue;
-        if (auto data = platform::recall(dataKey(std::size_t(slot))))
-          entries_.push_back({line.substr(4), false, std::move(*data)});
+      } else if (line.size() > 4 && line[0] == 'F' && line[1] == ' ') {
+        // The slot: one or two digits, then a blank.
+        std::size_t at = 2, slot = 0;
+        while (at < line.size() && at < 4 && line[at] >= '0' && line[at] <= '9') slot = 10 * slot + std::size_t(line[at++] - '0');
+        if (at == 2 || at + 1 >= line.size() || line[at] != ' ' || slot >= kMaxEntries) continue;
+        if (auto data = platform::recall(dataKey(slot)))
+          entries_.push_back({line.substr(at + 1), false, std::move(*data)});
       }
     }
   }
@@ -70,6 +73,14 @@ public:
     std::erase_if(entries_, [&](const Entry& e) { return e.name == file.name && e.sample == sample; });
     entries_.insert(entries_.begin(), Entry{file.name, sample, sample ? std::string() : file.data});
     if (entries_.size() > kMaxEntries) entries_.resize(kMaxEntries);
+    store();
+  }
+
+  // Take entry `index` (of entries()) off the list, and its bytes out of the
+  // storage.  Nothing happens if there is no such entry.
+  void remove(std::size_t index) {
+    if (index >= entries_.size()) return;
+    entries_.erase(entries_.begin() + std::ptrdiff_t(index));
     store();
   }
 

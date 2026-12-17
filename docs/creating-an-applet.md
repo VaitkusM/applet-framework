@@ -95,7 +95,7 @@ What the base class gives you:
 | `af::panels::plot(...)` | a plot of functions (polylines over a range) in the sidebar; it returns its rectangle, to draw markers into or to take its picture |
 | `requestRedraw()` | needed only when you change something outside the hooks |
 | `af::platform::remember(key, data)`, `recall(key)`, `forget(key)` | a few small pieces of data that outlive the session (a list of recent files, say): the page's `localStorage` in the browser, a configuration folder on the desktop; they fail quietly where there is no storage |
-| `af::RecentFiles` (`af/recent.hh`) | the list behind a *File > Recent* menu: the last files opened, with their contents, kept between sessions with `remember()` |
+| `af::RecentFiles` (`af/recent.hh`) | the list behind a *File > Recent* menu: the last files opened (twenty at most), with their contents, kept between sessions with `remember()`; `remove(index)` takes one off |
 
 Hooks: `setup()`, `gui()`, `draw(renderer)` for custom drawing, `onKey(key)`,
 `onFile(file)`, `onEdit(object, handle)` after the user dragged a handle, and
@@ -203,7 +203,7 @@ on:
   workflow_dispatch:
 jobs:
   applet:
-    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.7.1   # the release your submodule is at
+    uses: VaitkusM/applet-framework/.github/workflows/build-applet.yml@v0.7.2   # the release your submodule is at
     with:
       applet: my-applet
     permissions: { contents: read, pages: write, id-token: write }

@@ -46,7 +46,7 @@ TEST_CASE("remembered data comes back, byte for byte, until it is forgotten") {
   std::filesystem::remove_all(directory);
 }
 
-TEST_CASE("recent files: most recent first, once each, eight at most, kept between sessions") {
+TEST_CASE("recent files: most recent first, once each, twenty at most, kept between sessions") {
   const std::filesystem::path directory = std::filesystem::temp_directory_path() / "af-test-config";
   std::filesystem::remove_all(directory);
   setenv("XDG_CONFIG_HOME", directory.string().c_str(), 1);
@@ -87,12 +87,44 @@ TEST_CASE("recent files: most recent first, once each, eight at most, kept betwe
     CHECK(next.entries().empty());
   }
 
-  for (int i = 0; i < 12; ++i) recent.add({"f" + std::to_string(i) + ".obj", "x"}, false);
-  REQUIRE(recent.entries().size() == af::RecentFiles::kMaxEntries);
-  CHECK(recent.entries().front().name == "f11.obj");
-  CHECK(recent.entries().back().name == "f4.obj");
+  // One entry off the list: gone from the storage too, the others in order.
+  recent.remove(2);  // "a.obj", the file
+  recent.remove(99);  // no such entry: nothing happens
+  REQUIRE(recent.entries().size() == 4);
+  CHECK(recent.entries()[0].name == "large.obj");
+  CHECK(recent.entries()[1].sample);
+  CHECK(recent.entries()[2].name == "b.obj");
   next.restore();
-  if (storage) CHECK(next.entries().size() == af::RecentFiles::kMaxEntries);
+  if (storage) {
+    REQUIRE(next.entries().size() == 3);
+    CHECK(next.entries()[0].sample);
+    CHECK(next.entries()[1].data == std::string("\0\n\xff", 3));
+    CHECK(next.entries()[2].name == "sample.obj");
+  }
+
+  CHECK(af::RecentFiles::kMaxEntries == 20);
+  for (int i = 0; i < 26; ++i) recent.add({"f" + std::to_string(i) + ".obj", "contents " + std::to_string(i)}, false);
+  REQUIRE(recent.entries().size() == af::RecentFiles::kMaxEntries);
+  CHECK(recent.entries().front().name == "f25.obj");
+  CHECK(recent.entries().back().name == "f6.obj");
+  next.restore();
+  if (storage) {
+    // (Slots of two digits among them.)
+    REQUIRE(next.entries().size() == af::RecentFiles::kMaxEntries);
+    for (std::size_t i = 0; i < next.entries().size(); ++i) {
+      CHECK(next.entries()[i].name == "f" + std::to_string(25 - i) + ".obj");
+      CHECK(next.entries()[i].data == "contents " + std::to_string(25 - i));
+    }
+    // A list written with one digit per slot (eight entries at most, before) is read as it was.
+    platform::remember("recent", "F 0 old.obj\nS sample.obj\nF 7 other.obj\n");
+    platform::remember("recent.7", "the other one");
+    next.restore();
+    REQUIRE(next.entries().size() == 3);
+    CHECK(next.entries()[0].data == "contents 25");  // slot 0 as stored above
+    CHECK(next.entries()[2].name == "other.obj");
+    CHECK(next.entries()[2].data == "the other one");
+    recent.add({"again.obj", "x"}, false);  // (writes the list of this session back)
+  }
 
   recent.clear();
   CHECK(recent.entries().empty());
