@@ -377,7 +377,7 @@ Arguments (all optional):
   colormap: "curvature" (blue - green - red) or "viridis"
   rangeMode: "robust" (symmetric about 0, a fraction cutoff of extreme values ignored), "minmax" or "manual"
   cutoff: number from 0 to 0.5 - for rangeMode "robust"
-  range: [min, max] - for rangeMode "manual"
+  range: [min, max] - for rangeMode "manual"; without it, a change to "manual" starts from the range in effect (the robust or the min - max one)
   isolines: integer, 0 or more - iso-lines across the range of the field
   slicingDirection: [x, y, z] - for shading "slicing"
   slicingScale: number, 0 or more - stripe pairs per unit length
@@ -390,6 +390,9 @@ Example: {"shading": "field", "field": "mean", "wireframe": true})",
       [this](const Json& args, const Arrays&) {
         Style changed = style;  // all or nothing
         styleFromJson(args, changed);
+        // A manual range that is not given starts from the one in effect.
+        if (changed.rangeMode == RangeMode::Manual && style.rangeMode != RangeMode::Manual && !args.contains("range"))
+          changed.range = scene.fieldRange(style);
         style = std::move(changed);
         return Reply{};
       });

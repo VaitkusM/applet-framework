@@ -14,8 +14,11 @@ namespace af::panels {
 // density).  `fields` lists the scalar fields offered for Shading::Field.
 // `controlNetToggle`: whether the "Control net" checkbox (Style::handles) is
 // among them — an applet with its own switches for its control structures
-// leaves it out.
-bool display(Style& style, std::span<const char* const> fields = {}, bool controlNetToggle = true);
+// leaves it out.  `scene`: what the style is shown on; with it, a change of
+// the range to "Manual" starts from the range that was in effect (the
+// robust or the min - max one of the scene) instead of the last manual one.
+bool display(Style& style, std::span<const char* const> fields = {}, bool controlNetToggle = true,
+             const Scene* scene = nullptr);
 
 // How control structures and curves are drawn: as spheres and cylinders or
 // as flat dots and lines, their sizes (kept within af::limits) and opacity.

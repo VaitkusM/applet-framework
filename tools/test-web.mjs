@@ -218,6 +218,32 @@ const tests = {
           mesh.type === 'Float64Array' && mesh.shape.join() === '3,3' && mesh.points.join() === '0,0,0,1,0,0,0,1,0');
     check('a failing command rejects the promise', /unknown command/.test(mesh.error), mesh.error);
 
+    // A manual colour range that is not given starts from the range in effect.
+    {
+      const before = await inFrame('first', 'style.get');
+      await inFrame('first', 'style.set', { shading: 'field', field: 'mean', rangeMode: 'minmax' });
+      await inFrame('first', 'style.set', { rangeMode: 'manual' });
+      const fromMinMax = (await inFrame('first', 'style.get')).range;
+      check('a manual range starts from the min - max one', fromMinMax[0] < fromMinMax[1] && fromMinMax[0] !== -fromMinMax[1],
+            JSON.stringify(fromMinMax));
+      await inFrame('first', 'style.set', { isolines: 3 });
+      await inFrame('first', 'style.set', { rangeMode: 'manual' });
+      check('... and stays as it is while the range is manual',
+            JSON.stringify((await inFrame('first', 'style.get')).range) === JSON.stringify(fromMinMax));
+      await inFrame('first', 'style.set', { rangeMode: 'robust', cutoff: 0.05 });
+      await inFrame('first', 'style.set', { rangeMode: 'manual' });
+      const fromRobust = (await inFrame('first', 'style.get')).range;
+      check('a manual range starts from the robust one', fromRobust[1] > 0 && fromRobust[0] === -fromRobust[1] &&
+            fromRobust[1] < Math.max(-fromMinMax[0], fromMinMax[1]), JSON.stringify(fromRobust));
+      await inFrame('first', 'style.set', { rangeMode: 'robust' });
+      await inFrame('first', 'style.set', { rangeMode: 'manual', range: [-1, 2] });
+      check('a manual range that is given is the one used',
+            JSON.stringify((await inFrame('first', 'style.get')).range) === '[-1,2]');
+      await inFrame('first', 'style.set', before);
+      check('the style of the first applet is as it was',
+            JSON.stringify(await inFrame('first', 'style.get')) === JSON.stringify(before));
+    }
+
     // (c) Keys go to the applet that was clicked last, and only to it.
     await page.setViewport({ width: 900, height: 1500 });  // both applets in view
     await page.evaluate(() => window.scrollTo(0, 0));

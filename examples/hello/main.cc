@@ -78,7 +78,7 @@ class Hello : public af::App {
       changed |= ImGui::SliderInt("q", &q_, 1, 7, "%d", ImGuiSliderFlags_AlwaysClamp);
       if (changed) rebuild();
       ImGui::SeparatorText("Display");
-      af::panels::display(style);
+      af::panels::display(style, {}, true, &scene);
       ImGui::Checkbox("Second view (V)", &showSecondView_);
       ImGui::SeparatorText("Appearance");
       af::panels::appearance(style);

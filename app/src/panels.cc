@@ -8,7 +8,7 @@
 
 namespace af::panels {
 
-bool display(Style& style, std::span<const char* const> fields, bool controlNetToggle) {
+bool display(Style& style, std::span<const char* const> fields, bool controlNetToggle, const Scene* scene) {
   static constexpr const char* kDefaultFields[] = {"mean", "gauss"};
   if (fields.empty()) fields = kDefaultFields;
   bool changed = false;
@@ -48,6 +48,9 @@ bool display(Style& style, std::span<const char* const> fields, bool controlNetT
     static constexpr const char* kRangeModes[] = {"Robust (symmetric)", "Min - max", "Manual"};
     int mode = int(style.rangeMode);
     if (ImGui::Combo("Range", &mode, kRangeModes, IM_ARRAYSIZE(kRangeModes))) {
+      // A manual range starts from the one that was shown.
+      if (RangeMode(mode) == RangeMode::Manual && style.rangeMode != RangeMode::Manual && scene)
+        style.range = scene->fieldRange(style);
       style.rangeMode = RangeMode(mode);
       changed = true;
     }

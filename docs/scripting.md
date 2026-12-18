@@ -345,7 +345,7 @@ Style options (an unknown key is an error, and so is a value out of range):
 | `colormap` | `"curvature"` (blue – green – red, diverging) or `"viridis"` |
 | `rangeMode` | `"robust"` (symmetric about 0, ignoring a fraction `cutoff` of extreme values), `"minmax"` or `"manual"` |
 | `cutoff` | number from 0 to 0.5, for `"robust"` (default 0.05) |
-| `range` | `[min, max]`, for `"manual"` |
+| `range` | `[min, max]`, for `"manual"`; without it, a change to `"manual"` starts from the range in effect (the robust or the min – max one) |
 | `isolines` | number of iso-lines across the range (0: none) |
 | `slicingDirection`, `slicingScale` | `[x, y, z]` and stripes per world unit, for `"slicing"` |
 | `solidMarkers` | `true`: control points as spheres, control nets and curves as cylinders; `false`: flat dots and lines |
