@@ -2,6 +2,8 @@
 
 #include "edges.hh"
 
+#include <algorithm>
+
 namespace af {
 
 Box3 TriMesh::bounds() const {
@@ -37,6 +39,60 @@ std::vector<std::array<Index, 2>> uniqueEdges(const TriMesh& mesh) {
     if (sides.front().lo() != sides.front().hi()) edges.push_back({sides.front().lo(), sides.front().hi()});
   });
   return edges;
+}
+
+std::vector<char> borderVertices(const TriMesh& mesh) {
+  std::vector<char> border(mesh.points.size(), 0);
+  detail::forEachEdge(mesh, [&](std::span<const detail::HalfEdge> sides) {
+    if (sides.size() != 1 || sides.front().lo() == sides.front().hi()) return;
+    border[sides.front().lo()] = border[sides.front().hi()] = 1;
+  });
+  return border;
+}
+
+namespace {
+
+// One pass after another of `mix`: for every vertex, its own value and the
+// sum and number of its neighbours' values, over the edges given.
+template <class T, class Zero, class After>
+std::vector<T> smoothed(const TriMesh& mesh, std::span<const T> values, int passes, std::span<const char> apart,
+                        Zero zero, After after) {
+  std::vector<T> current(values.begin(), values.end());
+  if (passes <= 0 || values.size() != mesh.points.size()) return current;
+  const bool masked = apart.size() == values.size();
+  std::vector<std::array<Index, 2>> edges = uniqueEdges(mesh);
+  if (masked)
+    std::erase_if(edges, [&](const std::array<Index, 2>& e) { return apart[e[0]] || apart[e[1]]; });
+  std::vector<T> sum(values.size());
+  std::vector<int> count(values.size(), 0);
+  for (const auto& e : edges) {
+    ++count[e[0]];
+    ++count[e[1]];
+  }
+  for (int pass = 0; pass < passes; ++pass) {
+    std::fill(sum.begin(), sum.end(), zero());
+    for (const auto& e : edges) {
+      sum[e[0]] += current[e[1]];
+      sum[e[1]] += current[e[0]];
+    }
+    for (std::size_t v = 0; v < current.size(); ++v)
+      if (count[v] > 0) current[v] = after(T(0.5 * current[v] + sum[v] * (0.5 / count[v])), current[v]);
+  }
+  return current;
+}
+
+}  // namespace
+
+std::vector<double> laplaceSmoothed(const TriMesh& mesh, std::span<const double> values, int passes,
+                                    std::span<const char> apart) {
+  return smoothed<double>(mesh, values, passes, apart, [] { return 0.0; }, [](double next, double) { return next; });
+}
+
+std::vector<Vec3> laplaceSmoothedDirections(const TriMesh& mesh, std::span<const Vec3> directions, int passes) {
+  return smoothed<Vec3>(mesh, directions, passes, {}, [] { return Vec3(Vec3::Zero()); }, [](const Vec3& next, const Vec3& before) {
+    const double length = next.norm();
+    return length > 0 ? Vec3(next / length) : before;
+  });
 }
 
 }  // namespace af

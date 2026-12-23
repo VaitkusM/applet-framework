@@ -239,6 +239,22 @@ const tests = {
       await inFrame('first', 'style.set', { rangeMode: 'manual', range: [-1, 2] });
       check('a manual range that is given is the one used',
             JSON.stringify((await inFrame('first', 'style.get')).range) === '[-1,2]');
+      // Smoothing narrows the range of the curvature that is shown, and is drawn without errors
+      // with the maps that it acts on.
+      await inFrame('first', 'style.set', { rangeMode: 'minmax', smoothing: 0 });
+      await inFrame('first', 'style.set', { rangeMode: 'manual' });
+      const rough = (await inFrame('first', 'style.get')).range;
+      await inFrame('first', 'style.set', { rangeMode: 'minmax', smoothing: 8 });
+      await inFrame('first', 'style.set', { rangeMode: 'manual' });
+      const calm = (await inFrame('first', 'style.get')).range;
+      check('smoothing narrows the range of the curvature', (await inFrame('first', 'style.get')).smoothing === 8 &&
+            calm[1] - calm[0] < rough[1] - rough[0], JSON.stringify([rough, calm]));
+      for (const shading of ['isophotes', 'environment', 'field']) await inFrame('first', 'style.set', { shading });
+      const refused = await page.evaluate(async () => {
+        try { await document.getElementById('first').afApplet.call('style.set', { smoothing: 51 }); return ''; }
+        catch (error) { return String(error.message || error); }
+      });
+      check('smoothing beyond 50 is refused', /smoothing/.test(refused) && (await inFrame('first', 'style.get')).smoothing === 8, refused);
       await inFrame('first', 'style.set', before);
       check('the style of the first applet is as it was',
             JSON.stringify(await inFrame('first', 'style.get')) === JSON.stringify(before));

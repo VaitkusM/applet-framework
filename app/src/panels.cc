@@ -81,6 +81,19 @@ bool display(Style& style, std::span<const char* const> fields, bool controlNetT
                                  float(std::max(style.slicingScale * 0.01, 1e-9)), &kMin, &kMax, "%.6g");
     ImGui::SetItemTooltip("Stripe pairs per unit length");
   }
+  // What is estimated from the triangles: the curvatures, and the normals of the reflection maps.
+  const bool curvature = style.shading == Shading::Field && (style.field == "mean" || style.field == "gauss");
+  if (curvature || style.shading == Shading::Isophotes || style.shading == Shading::Environment) {
+    changed |= ImGui::SliderInt("Smoothing", &style.smoothing, 0, limits::kMaxSmoothing, "%d", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetItemTooltip(curvature ? "Laplace smoothing of the curvature computed from the mesh: the number of passes, in each\n"
+                                      "of which every vertex gets the mean of its value and the mean of its neighbours'.\n"
+                                      "It takes the noise of the estimate away, and flattens sharp features with it.\n"
+                                      "0: the estimate as it is. (A curvature that is not estimated from the mesh is not smoothed.)"
+                                    : "Laplace smoothing of the normals estimated from the mesh, which the map reflects in:\n"
+                                      "the number of passes, in each of which every vertex gets the mean of its normal and\n"
+                                      "the mean of its neighbours'. 0: the normals as they are. (Normals that are not\n"
+                                      "estimated from the mesh are not smoothed.)");
+  }
   ImGui::PopID();
   return changed;
 }

@@ -3,6 +3,10 @@
 
 #include <doctest.h>
 
+#include <algorithm>
+#include <cmath>
+#include <string>
+
 namespace {
 // A flat square of two triangles carrying one custom field.
 std::shared_ptr<af::MeshObject> square(af::Scene& scene, double value) {
@@ -79,4 +83,71 @@ TEST_CASE("mesh objects reject data of the wrong size") {
   a->setPoints({{0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}});
   CHECK(a->field("f").size() == 4);  // custom fields survive a move of the vertices
   CHECK(a->bounds().min.z() == 1.0);
+}
+
+TEST_CASE("smoothing: the curvatures and normals estimated from a mesh, and nothing else") {
+  // A bumpy sheet of 12 x 12 squares.
+  af::TriMesh mesh;
+  const int n = 12;
+  for (int j = 0; j <= n; ++j)
+    for (int i = 0; i <= n; ++i) mesh.points.push_back({double(i), double(j), 0.3 * std::sin(1.7 * i) * std::cos(2.3 * j)});
+  for (int j = 0; j < n; ++j)
+    for (int i = 0; i < n; ++i) {
+      const af::Index a = af::Index(j * (n + 1) + i), b = a + 1, c = a + n + 1, d = c + 1;
+      mesh.triangles.push_back({a, b, d});
+      mesh.triangles.push_back({a, d, c});
+    }
+  af::Scene scene;
+  auto object = scene.add<af::MeshObject>("sheet", mesh);
+  const auto vector = [](std::span<const double> values) { return std::vector<double>(values.begin(), values.end()); };
+
+  // Without passes: the field; with: the smoothed one of the geometry kernel.
+  for (const char* name : {"mean", "gauss"}) {
+    const std::vector<double> raw = vector(object->field(name));
+    CHECK(vector(object->shownField(name, 0)) == raw);
+    const std::vector<double> expected = std::string(name) == "gauss" ? af::laplaceSmoothed(mesh, raw, 3, af::borderVertices(mesh))
+                                                                      : af::laplaceSmoothed(mesh, raw, 3);
+    CHECK(vector(object->shownField(name, 3)) == expected);
+    CHECK(expected != raw);
+    CHECK(vector(object->shownField(name, 1)) == (std::string(name) == "gauss" ? af::laplaceSmoothed(mesh, raw, 1, af::borderVertices(mesh))
+                                                                                : af::laplaceSmoothed(mesh, raw, 1)));
+    CHECK(vector(object->field(name)) == raw);  // (the field itself stays)
+  }
+  // The range of the field is that of what is shown.
+  af::Style style = minMaxOf("mean");
+  const af::Range rough = scene.fieldRange(style);
+  style.smoothing = 5;
+  const af::Range calm = scene.fieldRange(style);
+  CHECK(calm.max - calm.min < rough.max - rough.min);
+  const std::vector<double> shown = vector(object->shownField("mean", 5));
+  CHECK(calm.max == *std::max_element(shown.begin(), shown.end()));
+  style.smoothing = 0;
+  CHECK(scene.fieldRange(style).max == rough.max);
+
+  // The normals: smoothed if they were estimated, as they are if they were given.
+  CHECK(object->shownNormals(0).data() == object->normals().data());
+  const std::span<const af::Vec3> smooth = object->shownNormals(4);
+  const std::vector<af::Vec3> expected = af::laplaceSmoothedDirections(mesh, object->normals(), 4);
+  REQUIRE(smooth.size() == expected.size());
+  CHECK(std::equal(smooth.begin(), smooth.end(), expected.begin()));
+  CHECK(!std::equal(smooth.begin(), smooth.end(), object->normals().begin()));
+
+  // Moved vertices: everything follows.
+  std::vector<af::Vec3> flat = mesh.points;
+  for (af::Vec3& p : flat) p.z() = 0;
+  object->setPoints(flat);
+  for (const double h : object->shownField("mean", 3)) CHECK(h == 0.0);
+  for (const af::Vec3& normal : object->shownNormals(4)) CHECK(normal == af::Vec3(0, 0, 1));
+
+  // A field attached under the name of a curvature, and normals given, are no estimates.
+  std::vector<double> given(mesh.points.size());
+  for (std::size_t v = 0; v < given.size(); ++v) given[v] = v % 2 ? 1.0 : -1.0;
+  object->setField("mean", given);
+  CHECK(vector(object->shownField("mean", 7)) == given);
+  object->setField("height", given);
+  CHECK(vector(object->shownField("height", 7)) == given);
+  std::vector<af::Vec3> normals(mesh.points.size());
+  for (std::size_t v = 0; v < normals.size(); ++v) normals[v] = v % 2 ? af::Vec3(1, 0, 0) : af::Vec3(0, 1, 0);
+  object->setMesh(mesh, normals);
+  CHECK(std::equal(normals.begin(), normals.end(), object->shownNormals(4).begin()));
 }

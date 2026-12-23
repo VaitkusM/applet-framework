@@ -318,7 +318,7 @@ listed result returns nothing (`null`, `None`, `nothing`).
 | `mesh.get` | `{name}` | | arrays `points` (N x 3, f8), `triangles` (M x 3, u4) |
 | `mesh.setPoints` | `{name}` | `points` (N x 3) | Moves the vertices; the triangles stay |
 | `mesh.setField` | `{name, field}` | `values` (N) | Attaches a scalar per vertex under the name `field` |
-| `mesh.getField` | `{name, field}` | | array `values` (N, f8). `"mean"` and `"gauss"` are the built-in curvatures |
+| `mesh.getField` | `{name, field, smoothing?}` | | array `values` (N, f8). `"mean"` and `"gauss"` are the built-in curvatures; with `smoothing` (0 to 50) as they are shown with that many Laplace passes |
 | `lines.set` | `{name, color?, width?, closed?}` | `points` (N x 3: a polyline) or `segments` (2N x 3: N separate segments) | `width` in pixels; `closed` joins the ends of a polyline |
 | `points.set` | `{name, color?, size?}` | `points` (N x 3) | `size` in pixels |
 | `file.load` | `{name}` | `data` (the file's bytes, u1) | Hands the file to the applet as if it had been dropped on it; `name` tells the format |
@@ -347,6 +347,7 @@ Style options (an unknown key is an error, and so is a value out of range):
 | `cutoff` | number from 0 to 0.5, for `"robust"` (default 0.05) |
 | `range` | `[min, max]`, for `"manual"`; without it, a change to `"manual"` starts from the range in effect (the robust or the min – max one) |
 | `isolines` | number of iso-lines across the range (0: none) |
+| `smoothing` | Laplace passes (0 to 50; 0: none) over what is estimated from the triangles of a mesh: the fields `"mean"` and `"gauss"`, and the normals of `"isophotes"` and `"environment"`. Fields attached and normals given are shown as they are |
 | `slicingDirection`, `slicingScale` | `[x, y, z]` and stripes per world unit, for `"slicing"` |
 | `solidMarkers` | `true`: control points as spheres, control nets and curves as cylinders; `false`: flat dots and lines |
 | `pointSize`, `netWidth` | diameter of control points and width of control net edges, in pixels (clamped to 2–30 and 1–15) |

@@ -20,9 +20,12 @@ MeshObject::MeshObject(std::string name, TriMesh mesh) : Object(std::move(name))
 
 void MeshObject::setMesh(TriMesh mesh, std::vector<Vec3> normals) {
   mesh_ = std::move(mesh);
-  normals_ = normals.size() == mesh_.points.size() ? std::move(normals) : vertexNormals(mesh_);
+  normalsGiven_ = normals.size() == mesh_.points.size();
+  normals_ = normalsGiven_ ? std::move(normals) : vertexNormals(mesh_);
   fields_.clear();
   derived_.clear();
+  smoothedFields_.clear();
+  smoothedNormals_ = {0, {}};
   pending_ = Upload::All;
   touch();
 }
@@ -31,8 +34,11 @@ void MeshObject::setPoints(std::vector<Vec3> points, std::vector<Vec3> normals) 
   if (points.size() != mesh_.points.size())
     throw Error("MeshObject::setPoints: the number of points must not change");
   mesh_.points = std::move(points);
-  normals_ = normals.size() == mesh_.points.size() ? std::move(normals) : vertexNormals(mesh_);
+  normalsGiven_ = normals.size() == mesh_.points.size();
+  normals_ = normalsGiven_ ? std::move(normals) : vertexNormals(mesh_);
   derived_.clear();
+  smoothedFields_.clear();
+  smoothedNormals_ = {0, {}};
   if (pending_ == Upload::None) pending_ = Upload::Points;
   touch();
 }
@@ -53,6 +59,26 @@ std::span<const double> MeshObject::field(std::string_view name) const {
   return it->second;
 }
 
+std::span<const double> MeshObject::shownField(std::string_view name, int smoothing) const {
+  // (A field that was attached stands in for the curvature of its name, and is not an estimate.)
+  if (smoothing <= 0 || fields_.find(name) != fields_.end() || (name != "mean" && name != "gauss")) return field(name);
+  auto it = smoothedFields_.find(name);
+  if (it == smoothedFields_.end() || it->second.first != smoothing) {
+    const std::span<const double> raw = field(name);
+    std::vector<double> values = name == "gauss" ? laplaceSmoothed(mesh_, raw, smoothing, borderVertices(mesh_))
+                                                 : laplaceSmoothed(mesh_, raw, smoothing);
+    it = smoothedFields_.insert_or_assign(std::string(name), std::pair(smoothing, std::move(values))).first;
+  }
+  return it->second.second;
+}
+
+std::span<const Vec3> MeshObject::shownNormals(int smoothing) const {
+  if (smoothing <= 0 || normalsGiven_) return normals_;
+  if (smoothedNormals_.first != smoothing || smoothedNormals_.second.size() != normals_.size())
+    smoothedNormals_ = {smoothing, laplaceSmoothedDirections(mesh_, normals_, smoothing)};
+  return smoothedNormals_.second;
+}
+
 std::span<const Vec3> MeshObject::handles(const Style& style) const {
   if (editableVertices && style.wireframe) return mesh_.points;
   return {};
@@ -66,20 +92,26 @@ void MeshObject::moveHandle(std::size_t index, const Vec3& position) {
 }
 
 void MeshObject::draw(const DrawContext& context) {
+  const Style& style = context.style;
+  // (The reflection maps are the ones that show the noise of estimated normals.)
+  const bool reflecting = style.shading == Shading::Isophotes || style.shading == Shading::Environment;
+  const int normalSmoothing = reflecting && !normalsGiven_ ? std::clamp(style.smoothing, 0, limits::kMaxSmoothing) : 0;
   if (pending_ == Upload::All) {
-    buffers_.set(mesh_, normals_);
+    buffers_.set(mesh_, shownNormals(normalSmoothing));
     uploadedFieldRevision_ = 0;  // the new buffers hold no field yet
-  } else if (pending_ == Upload::Points) {
-    buffers_.setPoints(mesh_.points, normals_);
+  } else if (pending_ == Upload::Points || normalSmoothing != uploadedNormalSmoothing_) {
+    buffers_.setPoints(mesh_.points, shownNormals(normalSmoothing));
   }
   pending_ = Upload::None;
+  uploadedNormalSmoothing_ = normalSmoothing;
 
-  const Style& style = context.style;
+  const int fieldSmoothing = std::clamp(style.smoothing, 0, limits::kMaxSmoothing);
   if (style.shading == Shading::Field &&
-      (uploadedField_ != style.field || uploadedFieldRevision_ != revision())) {
-    buffers_.setScalars(field(style.field));
+      (uploadedField_ != style.field || uploadedFieldRevision_ != revision() || uploadedFieldSmoothing_ != fieldSmoothing)) {
+    buffers_.setScalars(shownField(style.field, fieldSmoothing));
     uploadedField_ = style.field;
     uploadedFieldRevision_ = revision();
+    uploadedFieldSmoothing_ = fieldSmoothing;
   }
   context.renderer.drawMesh(buffers_, style, context.fieldRange);
 }
@@ -283,13 +315,14 @@ Range Scene::fieldRange(const Style& style) const {
   for (const auto& object : objects)
     if (object->visible) stamp = (stamp ^ object->revision()) * 1099511628211ull;
   RangeCache& c = rangeCache_;
-  if (c.stamp == stamp && c.field == style.field && c.mode == style.rangeMode && c.cutoff == style.cutoff)
+  const int smoothing = std::clamp(style.smoothing, 0, limits::kMaxSmoothing);
+  if (c.stamp == stamp && c.field == style.field && c.mode == style.rangeMode && c.cutoff == style.cutoff && c.smoothing == smoothing)
     return c.range;
 
   std::vector<double> values;
   for (const auto& object : objects) {
     if (!object->visible) continue;
-    const auto f = object->field(style.field);
+    const auto f = object->shownField(style.field, smoothing);
     values.insert(values.end(), f.begin(), f.end());
   }
   Range range;
@@ -304,7 +337,7 @@ Range Scene::fieldRange(const Style& style) const {
       any = true;
     }
   }
-  c = {style.field, style.rangeMode, style.cutoff, stamp, range};
+  c = {style.field, style.rangeMode, style.cutoff, smoothing, stamp, range};
   return range;
 }
 

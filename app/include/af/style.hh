@@ -48,6 +48,13 @@ struct Style {
   Range range;                 // RangeMode::Manual (the other modes compute it per frame)
   int isolines = 0;            // number of iso-lines drawn across the range (0 = none)
 
+  // Laplace smoothing, as a number of passes (0: none; af::laplaceSmoothed),
+  // of what is estimated from the triangles of a mesh and shows their noise:
+  // the fields "mean" and "gauss" of Shading::Field, and the normals that
+  // Shading::Isophotes and Shading::Environment reflect in.  Fields attached
+  // to a mesh and normals given with it are shown as they are.
+  int smoothing = 0;
+
   // Shading::Slicing
   Vec3 slicingDirection{0.0, 0.0, 1.0};  // unit normal of the slices
   double slicingScale = 1.0;             // white+green stripe pairs per world unit
@@ -67,6 +74,7 @@ namespace limits {
 inline constexpr float kMinPointSize = 2.0f, kMaxPointSize = 30.0f;
 inline constexpr float kMinLineWidth = 1.0f, kMaxLineWidth = 15.0f;
 inline constexpr float kMinCurveScale = 0.25f, kMaxCurveScale = 5.0f;
+inline constexpr int kMaxSmoothing = 50;  // Style::smoothing
 }  // namespace limits
 
 }  // namespace af

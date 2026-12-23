@@ -17,6 +17,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace af {
@@ -53,6 +54,9 @@ public:
   // Values of the named per-vertex scalar field, or an empty span if the
   // object has no such field.  Used to find the colour-map range of a scene.
   virtual std::span<const double> field(std::string_view /*name*/) const { return {}; }
+  // The field as Shading::Field shows it with Style::smoothing passes: for
+  // most objects the field itself.
+  virtual std::span<const double> shownField(std::string_view name, int /*smoothing*/) const { return field(name); }
 
   // Handles are points the user can pick and drag (mesh vertices, control
   // points).  Which ones are offered may depend on what `style` shows.
@@ -104,12 +108,25 @@ public:
   Box3 bounds() const override { return mesh_.bounds(); }
   void draw(const DrawContext& context) override;
   std::span<const double> field(std::string_view name) const override;
+  // "mean" and "gauss" as computed from the mesh, after `smoothing` Laplace
+  // passes (for "gauss" among the vertices off the border, where it means
+  // nothing); a field set with setField() as it is.
+  std::span<const double> shownField(std::string_view name, int smoothing) const override;
+  // The normals that the reflection maps use with `smoothing` passes: those
+  // estimated from the mesh smoothed, normals given with the mesh as they are.
+  std::span<const Vec3> shownNormals(int smoothing) const;
   std::span<const Vec3> handles(const Style& style) const override;
   void moveHandle(std::size_t index, const Vec3& position) override;
 
 private:
   TriMesh mesh_;
   std::vector<Vec3> normals_;
+  bool normalsGiven_ = false;
+  // Smoothed curvatures and normals, for the number of passes last asked for.
+  mutable std::map<std::string, std::pair<int, std::vector<double>>, std::less<>> smoothedFields_;
+  mutable std::pair<int, std::vector<Vec3>> smoothedNormals_{0, {}};
+  int uploadedNormalSmoothing_ = 0;
+  int uploadedFieldSmoothing_ = 0;
   std::map<std::string, std::vector<double>, std::less<>> fields_;      // custom fields
   mutable std::map<std::string, std::vector<double>, std::less<>> derived_;  // cached curvatures
 
@@ -250,6 +267,7 @@ private:
     std::string field;
     RangeMode mode{};
     double cutoff = 0;
+    int smoothing = 0;
     std::uint64_t stamp = 0;  // fingerprint of the objects' revisions
     Range range;
   };

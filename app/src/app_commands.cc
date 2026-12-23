@@ -46,6 +46,7 @@ Json styleToJson(const Style& s) {
   j["cutoff"] = s.cutoff;
   j["range"] = Json::array({s.range.min, s.range.max});
   j["isolines"] = s.isolines;
+  j["smoothing"] = s.smoothing;
   j["slicingDirection"] = toJson(s.slicingDirection);
   j["slicingScale"] = s.slicingScale;
   j["solidMarkers"] = s.solidMarkers;
@@ -88,6 +89,9 @@ void styleFromJson(const Json& j, Style& s) {
     } else if (key == "isolines") {
       s.isolines = value.get<int>();
       if (s.isolines < 0) throw Error("isolines must not be negative");
+    } else if (key == "smoothing") {
+      s.smoothing = value.get<int>();
+      if (s.smoothing < 0 || s.smoothing > limits::kMaxSmoothing) throw Error("smoothing must be from 0 to 50");
     } else if (key == "slicingDirection") {
       const Vec3 direction = toVec3(value);
       if (!direction.allFinite() || direction.norm() == 0) throw Error("slicingDirection must be a direction");
@@ -302,11 +306,14 @@ Example: {"name": "m", "field": "height"} + values)",
 Arguments:
   name: string - the mesh
   field: string - "mean" or "gauss" (the curvatures, which every mesh has) or a field attached with mesh.setField
+  smoothing: integer from 0 to 50, optional - the field as it is shown with that many Laplace passes (see style.set; default 0: as it is)
 Returns arrays:
   values: N numbers - one per vertex
 Example: {"name": "m", "field": "mean"})",
       [this](const Json& args, const Arrays&) {
-        const auto values = findObject<MeshObject>(scene, args)->field(args.at("field").get<std::string>());
+        const int smoothing = args.value("smoothing", 0);
+        if (smoothing < 0 || smoothing > limits::kMaxSmoothing) throw Error("smoothing must be from 0 to 50");
+        const auto values = findObject<MeshObject>(scene, args)->shownField(args.at("field").get<std::string>(), smoothing);
         if (values.empty()) throw Error("the mesh has no such field");
         Reply reply;
         reply.arrays.add<double>("values", values);
@@ -379,6 +386,7 @@ Arguments (all optional):
   cutoff: number from 0 to 0.5 - for rangeMode "robust"
   range: [min, max] - for rangeMode "manual"; without it, a change to "manual" starts from the range in effect (the robust or the min - max one)
   isolines: integer, 0 or more - iso-lines across the range of the field
+  smoothing: integer from 0 to 50 - Laplace passes over what is estimated from the triangles of a mesh: the fields "mean" and "gauss", and the normals of the shadings "isophotes" and "environment" (0: none; fields attached and normals given are shown as they are)
   slicingDirection: [x, y, z] - for shading "slicing"
   slicingScale: number, 0 or more - stripe pairs per unit length
   solidMarkers: true or false - control points as spheres and nets as cylinders, or flat dots and lines
