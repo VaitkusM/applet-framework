@@ -105,12 +105,25 @@ TEST_CASE("smoothing: the curvatures and normals estimated from a mesh, and noth
   for (const char* name : {"mean", "gauss"}) {
     const std::vector<double> raw = vector(object->field(name));
     CHECK(vector(object->shownField(name, 0)) == raw);
-    const std::vector<double> expected = std::string(name) == "gauss" ? af::laplaceSmoothed(mesh, raw, 3, af::borderVertices(mesh))
-                                                                      : af::laplaceSmoothed(mesh, raw, 3);
-    CHECK(vector(object->shownField(name, 3)) == expected);
-    CHECK(expected != raw);
-    CHECK(vector(object->shownField(name, 1)) == (std::string(name) == "gauss" ? af::laplaceSmoothed(mesh, raw, 1, af::borderVertices(mesh))
-                                                                                : af::laplaceSmoothed(mesh, raw, 1)));
+    // (Off the border; a vertex of the border has the mean of its neighbours off it.)
+    const std::vector<char> border = af::borderVertices(mesh);
+    for (const int passes : {3, 1}) {
+      const std::vector<double> expected = af::laplaceSmoothed(mesh, raw, passes, border);
+      const std::vector<double> shown = vector(object->shownField(name, passes));
+      REQUIRE(shown.size() == raw.size());
+      std::size_t different = 0, changed = 0;
+      for (std::size_t v = 0; v < raw.size(); ++v)
+        if (!border[v]) {
+          different += shown[v] != expected[v];
+          changed += shown[v] != raw[v];
+        }
+      CHECK(different == 0);
+      CHECK(changed > 50);
+    }
+    // (Vertex 0 is a corner of the sheet with one neighbour off the border, vertex n + 2; vertex 1 has two.)
+    const std::vector<double> shown = vector(object->shownField(name, 3));
+    CHECK(shown[0] == shown[std::size_t(n) + 2]);
+    CHECK(shown[1] == doctest::Approx((shown[std::size_t(n) + 2] + shown[std::size_t(n) + 3]) / 2));
     CHECK(vector(object->field(name)) == raw);  // (the field itself stays)
   }
   // The range of the field is that of what is shown.

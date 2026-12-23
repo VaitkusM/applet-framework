@@ -65,8 +65,21 @@ std::span<const double> MeshObject::shownField(std::string_view name, int smooth
   auto it = smoothedFields_.find(name);
   if (it == smoothedFields_.end() || it->second.first != smoothing) {
     const std::span<const double> raw = field(name);
-    std::vector<double> values = name == "gauss" ? laplaceSmoothed(mesh_, raw, smoothing, borderVertices(mesh_))
-                                                 : laplaceSmoothed(mesh_, raw, smoothing);
+    // On the border of a mesh neither estimate means much (the Gauss curvature is 0 there):
+    // it is not spread inwards, and a vertex of the border shows the mean of what its
+    // neighbours off the border have.
+    const std::vector<char> border = borderVertices(mesh_);
+    std::vector<double> values = laplaceSmoothed(mesh_, raw, smoothing, border);
+    std::vector<double> sum(values.size(), 0.0);
+    std::vector<int> count(values.size(), 0);
+    for (const auto& edge : uniqueEdges(mesh_))
+      for (int k = 0; k < 2; ++k)
+        if (border[edge[k]] && !border[edge[1 - k]]) {
+          sum[edge[k]] += values[edge[1 - k]];
+          ++count[edge[k]];
+        }
+    for (std::size_t v = 0; v < values.size(); ++v)
+      if (count[v] > 0) values[v] = sum[v] / count[v];
     it = smoothedFields_.insert_or_assign(std::string(name), std::pair(smoothing, std::move(values))).first;
   }
   return it->second.second;

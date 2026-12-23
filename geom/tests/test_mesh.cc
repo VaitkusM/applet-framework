@@ -121,83 +121,131 @@ TEST_CASE("borderVertices: the vertices of edges with one triangle") {
   CHECK(borderVertices(fan) == std::vector<char>{0, 1, 1, 1, 1, 0});  // (the last vertex is in no triangle)
 }
 
-TEST_CASE("laplaceSmoothed: the mean of a value and the mean of its neighbours") {
-  const TriMesh fan{{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {-1, 0, 0}, {0, -1, 0}, {5, 5, 5}},
+namespace {
+// A flat sheet of n x n squares with its inner vertices pushed about, so that no two triangles
+// are alike; z = height(x, y).
+template <class Height>
+TriMesh unevenSheet(int n, Height height) {
+  TriMesh mesh;
+  for (int j = 0; j <= n; ++j)
+    for (int i = 0; i <= n; ++i) {
+      const bool inner = i > 0 && i < n && j > 0 && j < n;
+      const double x = i + (inner ? 0.35 * std::sin(7.3 * i + 2.1 * j) : 0.0), y = j + (inner ? 0.35 * std::cos(4.9 * i - 3.7 * j) : 0.0);
+      mesh.points.push_back({x, y, height(x, y)});
+    }
+  for (int j = 0; j < n; ++j)
+    for (int i = 0; i < n; ++i) {
+      const Index a = Index(j * (n + 1) + i), b = a + 1, c = a + n + 1, d = c + 1;
+      mesh.triangles.push_back({a, b, d});
+      mesh.triangles.push_back({a, d, c});
+    }
+  return mesh;
+}
+}  // namespace
+
+TEST_CASE("laplaceSmoothed: mean value weights") {
+  // A fan of four triangles about vertex 0, which is not in the middle; vertex 5 is in no triangle.
+  const TriMesh fan{{{0.2, 0.1, 0}, {1, 0, 0}, {0, 1, 0}, {-1, 0, 0}, {0, -1, 0}, {5, 5, 5}},
                     {{0, 1, 2}, {0, 2, 3}, {0, 3, 4}, {0, 4, 1}}};
   const std::vector<double> values{8, 1, 2, 3, 4, 7};
-  // Vertex 0 has the four others as neighbours; vertex 1 has 0, 2 and 4; ...; vertex 5 has none.
+  // The weights of the rim for vertex 0, by their definition.
+  double weights[4], total = 0;
+  for (int k = 0; k < 4; ++k) {
+    const Vec3 to = fan.points[1 + k] - fan.points[0], before = fan.points[1 + (k + 3) % 4] - fan.points[0],
+               after = fan.points[1 + (k + 1) % 4] - fan.points[0];
+    const auto angle = [](const Vec3& a, const Vec3& b) { return std::acos(a.dot(b) / (a.norm() * b.norm())); };
+    weights[k] = (std::tan(angle(to, before) / 2) + std::tan(angle(to, after) / 2)) / to.norm();
+    total += weights[k];
+  }
   const std::vector<double> once = laplaceSmoothed(fan, values, 1);
   REQUIRE(once.size() == 6);
-  CHECK(once[0] == doctest::Approx(4 + 10.0 / 8));
-  CHECK(once[1] == doctest::Approx(0.5 + 14.0 / 6));
-  CHECK(once[2] == doctest::Approx(1 + 12.0 / 6));
-  CHECK(once[3] == doctest::Approx(1.5 + 14.0 / 6));
-  CHECK(once[4] == doctest::Approx(2 + 12.0 / 6));
-  CHECK(once[5] == 7);
+  CHECK(once[0] == doctest::Approx(4 + 0.5 * (weights[0] * 1 + weights[1] * 2 + weights[2] * 3 + weights[3] * 4) / total));
+  // The rim is the border, and stays; so does a vertex without triangles.
+  for (int v = 1; v < 6; ++v) CHECK(once[std::size_t(v)] == values[std::size_t(v)]);
   // Two passes are one pass of one pass; none, and a wrong number of values, change nothing.
   CHECK(laplaceSmoothed(fan, values, 2) == laplaceSmoothed(fan, once, 1));
   CHECK(laplaceSmoothed(fan, values, 0) == values);
   CHECK(laplaceSmoothed(fan, values, -3) == values);
   CHECK(laplaceSmoothed(fan, std::vector<double>{1, 2}, 4) == std::vector<double>{1, 2});
-  // Vertices apart keep their values and are no one's neighbours.
-  const std::vector<double> inner = laplaceSmoothed(fan, values, 1, borderVertices(fan));
-  CHECK(inner == values);  // (vertex 0 has no neighbour left)
+  // A vertex apart is not read: without vertex 1 the mean is that of the other three.
   const std::vector<char> one{0, 1, 0, 0, 0, 0};
   const std::vector<double> without = laplaceSmoothed(fan, values, 1, one);
+  CHECK(without[0] == doctest::Approx(4 + 0.5 * (weights[1] * 2 + weights[2] * 3 + weights[3] * 4) / (total - weights[0])));
   CHECK(without[1] == 1);
-  CHECK(without[0] == doctest::Approx(4 + 9.0 / 6));
-  CHECK(without[2] == doctest::Approx(1 + 11.0 / 4));
+  // A fixed vertex stays (and with nothing left to read, so does one that moves).
+  CHECK(laplaceSmoothed(fan, values, 3, {}, std::vector<char>{1, 0, 0, 0, 0, 0}) == values);
+  CHECK(laplaceSmoothed(fan, values, 3, borderVertices(fan)) == values);
 
-  // On a closed mesh: a constant stays, the mean weighted by the valences stays, and what
-  // alternates is damped.
-  const TriMesh sphere = test::icosphere(2, 1.0);
-  const std::size_t n = sphere.points.size();
-  CHECK(laplaceSmoothed(sphere, std::vector<double>(n, 3.5), 10) == std::vector<double>(n, 3.5));
-  std::vector<double> rough(n);
-  for (std::size_t v = 0; v < n; ++v) rough[v] = sphere.points[v].z() + (v % 2 ? 0.3 : -0.3);
-  const auto spread = [&](const std::vector<double>& x) {
-    double worst = 0;
-    for (const auto& e : uniqueEdges(sphere)) worst = std::max(worst, std::abs(x[e[0]] - x[e[1]]));
-    return worst;
-  };
-  const std::vector<double> calm = laplaceSmoothed(sphere, rough, 5);
-  CHECK(spread(calm) < 0.5 * spread(rough));
-  std::vector<int> valence(n, 0);
-  for (const auto& e : uniqueEdges(sphere)) {
-    ++valence[e[0]];
-    ++valence[e[1]];
+  // The point of the weights: on a flat mesh, however uneven, a linear function stays as it is ...
+  const TriMesh sheet = unevenSheet(10, [](double, double) { return 0.0; });
+  const std::size_t n = sheet.points.size();
+  std::vector<double> linear(n), rough(n);
+  for (std::size_t v = 0; v < n; ++v) {
+    linear[v] = 3 * sheet.points[v].x() - 2 * sheet.points[v].y() + 1;
+    rough[v] = linear[v];
   }
+  const std::vector<char> border = borderVertices(sheet);
+  for (std::size_t v = 0; v < n; ++v)
+    if (!border[v]) rough[v] += v % 2 ? 0.4 : -0.4;
+  const std::vector<double> still = laplaceSmoothed(sheet, linear, 8);
+  double off = 0;
+  for (std::size_t v = 0; v < n; ++v) off = std::max(off, std::abs(still[v] - linear[v]));
+  CHECK(off < 1e-12);
+  // ... and what is added to it from vertex to vertex goes; the border stays.
+  const std::vector<double> calm = laplaceSmoothed(sheet, rough, 8);
   double before = 0, after = 0;
   for (std::size_t v = 0; v < n; ++v) {
-    before += valence[v] * rough[v];
-    after += valence[v] * calm[v];
+    if (border[v]) {
+      CHECK(calm[v] == rough[v]);
+      continue;
+    }
+    before = std::max(before, std::abs(rough[v] - linear[v]));
+    after = std::max(after, std::abs(calm[v] - linear[v]));
   }
-  CHECK(after == doctest::Approx(before));
+  CHECK(after < 0.25 * before);
+  // Triangles without area are passed over.
+  TriMesh degenerate = fan;
+  degenerate.triangles.push_back({0, 0, 1});
+  degenerate.triangles.push_back({1, 1, 1});
+  CHECK(laplaceSmoothed(degenerate, values, 1)[0] == doctest::Approx(once[0]));
+  // On a closed mesh a constant stays.
+  const TriMesh sphere = test::icosphere(2, 1.0);
+  const std::vector<double> constant = laplaceSmoothed(sphere, std::vector<double>(sphere.points.size(), 3.5), 10);
+  for (const double x : constant) CHECK(x == doctest::Approx(3.5));
 }
 
-TEST_CASE("laplaceSmoothedDirections keeps unit vectors, and the normals of a sphere") {
-  const TriMesh sphere = test::icosphere(3, 2.0);
-  const std::vector<Vec3> normals = vertexNormals(sphere);
-  // Disturbed normals come back towards the true ones.
-  std::vector<Vec3> rough = normals;
-  for (std::size_t v = 0; v < rough.size(); ++v)
-    rough[v] = (rough[v] + 0.2 * Vec3(v % 2 ? 1 : -1, v % 3 ? 0.5 : -0.5, v % 5 ? 0.3 : -0.9)).normalized();
+TEST_CASE("laplaceSmoothedDirections keeps unit vectors, and the normals of a curved, uneven mesh") {
+  // A piece of a cylinder of radius 8 over the uneven sheet: the normals are known.
+  const double radius = 8;
+  const TriMesh mesh = unevenSheet(12, [radius](double x, double) { return std::sqrt(radius * radius - (x - 6) * (x - 6)); });
+  std::vector<Vec3> exact;
+  for (const Vec3& p : mesh.points) exact.push_back(Vec3(p.x() - 6, 0, p.z()).normalized());
+  const std::vector<char> border = borderVertices(mesh);
   const auto error = [&](const std::vector<Vec3>& x) {
     double worst = 0;
-    for (std::size_t v = 0; v < x.size(); ++v) worst = std::max(worst, (x[v] - normals[v]).norm());
+    for (std::size_t v = 0; v < x.size(); ++v)
+      if (!border[v]) worst = std::max(worst, (x[v] - exact[v]).norm());
     return worst;
   };
-  const std::vector<Vec3> calm = laplaceSmoothedDirections(sphere, rough, 4);
-  REQUIRE(calm.size() == rough.size());
-  for (const Vec3& d : calm) CHECK(d.norm() == doctest::Approx(1.0));
-  CHECK(error(calm) < 0.5 * error(rough));
-  CHECK(error(laplaceSmoothedDirections(sphere, normals, 4)) < 0.02);
-  CHECK(laplaceSmoothedDirections(sphere, rough, 0) == rough);
-  // A vector that a pass would make zero stays: two opposite ones on an edge... of a triangle
-  // with a third that cancels them.
-  const TriMesh triangle{{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}, {{0, 1, 2}}};
-  const std::vector<Vec3> opposed{Vec3(1, 0, 0), Vec3(-1, 0, 0), Vec3(-1, 0, 0)};
-  const std::vector<Vec3> kept = laplaceSmoothedDirections(triangle, opposed, 1);
-  CHECK(kept[0] == Vec3(1, 0, 0));
-  CHECK(kept[1].norm() == doctest::Approx(1.0));
+  // Exact normals stay nearly exact: the unevenness of the mesh is not added to them.
+  const std::vector<Vec3> kept = laplaceSmoothedDirections(mesh, exact, 6);
+  REQUIRE(kept.size() == exact.size());
+  for (const Vec3& d : kept) CHECK(d.norm() == doctest::Approx(1.0));
+  CHECK(error(kept) < 0.004);
+  // Disturbed normals come back towards the true ones.
+  std::vector<Vec3> rough = exact;
+  for (std::size_t v = 0; v < rough.size(); ++v)
+    if (!border[v]) rough[v] = (rough[v] + 0.1 * Vec3(v % 2 ? 1 : -1, v % 3 ? 0.5 : -0.5, 0)).normalized();
+  const std::vector<Vec3> calm = laplaceSmoothedDirections(mesh, rough, 6);
+  CHECK(error(calm) < 0.35 * error(rough));
+  for (std::size_t v = 0; v < calm.size(); ++v)
+    if (border[v]) CHECK(calm[v] == rough[v]);
+  CHECK(laplaceSmoothedDirections(mesh, rough, 0) == rough);
+  // The estimated normals of the mesh are not made worse.
+  const std::vector<Vec3> estimated = vertexNormals(mesh);
+  CHECK(error(laplaceSmoothedDirections(mesh, estimated, 6)) < error(estimated) + 0.004);
+  // A vector that a pass would make zero stays.
+  const TriMesh fan{{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {-1, 0, 0}, {0, -1, 0}}, {{0, 1, 2}, {0, 2, 3}, {0, 3, 4}, {0, 4, 1}}};
+  const std::vector<Vec3> opposed{Vec3(1, 0, 0), Vec3(-1, 0, 0), Vec3(-1, 0, 0), Vec3(-1, 0, 0), Vec3(-1, 0, 0)};
+  CHECK(laplaceSmoothedDirections(fan, opposed, 1)[0] == Vec3(1, 0, 0));
 }

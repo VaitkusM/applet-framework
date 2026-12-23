@@ -52,31 +52,55 @@ std::vector<char> borderVertices(const TriMesh& mesh) {
 
 namespace {
 
-// One pass after another of `mix`: for every vertex, its own value and the
-// sum and number of its neighbours' values, over the edges given.
+// The passes of laplaceSmoothed for values of type T; `after(next, before)`
+// finishes the new value of a vertex.
 template <class T, class Zero, class After>
 std::vector<T> smoothed(const TriMesh& mesh, std::span<const T> values, int passes, std::span<const char> apart,
-                        Zero zero, After after) {
+                        std::span<const char> fixed, Zero zero, After after) {
   std::vector<T> current(values.begin(), values.end());
-  if (passes <= 0 || values.size() != mesh.points.size()) return current;
-  const bool masked = apart.size() == values.size();
-  std::vector<std::array<Index, 2>> edges = uniqueEdges(mesh);
-  if (masked)
-    std::erase_if(edges, [&](const std::array<Index, 2>& e) { return apart[e[0]] || apart[e[1]]; });
-  std::vector<T> sum(values.size());
-  std::vector<int> count(values.size(), 0);
-  for (const auto& e : edges) {
-    ++count[e[0]];
-    ++count[e[1]];
+  const std::size_t n = mesh.points.size();
+  if (passes <= 0 || values.size() != n) return current;
+  // What a vertex does: 0 moves, 1 stays and is read, 2 stays and is not read.
+  std::vector<char> role = borderVertices(mesh);
+  if (fixed.size() == n)
+    for (std::size_t v = 0; v < n; ++v) role[v] = role[v] || fixed[v];
+  if (apart.size() == n)
+    for (std::size_t v = 0; v < n; ++v)
+      if (apart[v]) role[v] = 2;
+  // Per corner of a triangle, with a the vertex of the corner and b, c the other two: the
+  // weights of b and of c for a, tan(angle / 2) / |b - a| and tan(angle / 2) / |c - a|.
+  struct Term {
+    Index to, from;
+    double weight;
+  };
+  std::vector<Term> terms;
+  terms.reserve(6 * mesh.triangles.size());
+  std::vector<double> total(n, 0.0);
+  for (const auto& t : mesh.triangles) {
+    for (int corner = 0; corner < 3; ++corner) {
+      const Index a = t[corner], b = t[(corner + 1) % 3], c = t[(corner + 2) % 3];
+      if (role[a] != 0) continue;
+      const Vec3 u = mesh.points[b] - mesh.points[a], v = mesh.points[c] - mesh.points[a];
+      const double lu = u.norm(), lv = v.norm(), sine = u.cross(v).norm(), denominator = lu * lv + u.dot(v);
+      // (tan(angle / 2) = sin / (1 + cos); nothing from a triangle without area.)
+      if (!(sine > 0) || !(denominator > 0)) continue;
+      const double tangent = sine / denominator;
+      if (role[b] != 2) {
+        terms.push_back({a, b, tangent / lu});
+        total[a] += tangent / lu;
+      }
+      if (role[c] != 2) {
+        terms.push_back({a, c, tangent / lv});
+        total[a] += tangent / lv;
+      }
+    }
   }
+  std::vector<T> sum(n);
   for (int pass = 0; pass < passes; ++pass) {
     std::fill(sum.begin(), sum.end(), zero());
-    for (const auto& e : edges) {
-      sum[e[0]] += current[e[1]];
-      sum[e[1]] += current[e[0]];
-    }
-    for (std::size_t v = 0; v < current.size(); ++v)
-      if (count[v] > 0) current[v] = after(T(0.5 * current[v] + sum[v] * (0.5 / count[v])), current[v]);
+    for (const Term& term : terms) sum[term.to] += current[term.from] * term.weight;
+    for (std::size_t v = 0; v < n; ++v)
+      if (total[v] > 0) current[v] = after(T(0.5 * current[v] + sum[v] * (0.5 / total[v])), current[v]);
   }
   return current;
 }
@@ -84,12 +108,12 @@ std::vector<T> smoothed(const TriMesh& mesh, std::span<const T> values, int pass
 }  // namespace
 
 std::vector<double> laplaceSmoothed(const TriMesh& mesh, std::span<const double> values, int passes,
-                                    std::span<const char> apart) {
-  return smoothed<double>(mesh, values, passes, apart, [] { return 0.0; }, [](double next, double) { return next; });
+                                    std::span<const char> apart, std::span<const char> fixed) {
+  return smoothed<double>(mesh, values, passes, apart, fixed, [] { return 0.0; }, [](double next, double) { return next; });
 }
 
 std::vector<Vec3> laplaceSmoothedDirections(const TriMesh& mesh, std::span<const Vec3> directions, int passes) {
-  return smoothed<Vec3>(mesh, directions, passes, {}, [] { return Vec3(Vec3::Zero()); }, [](const Vec3& next, const Vec3& before) {
+  return smoothed<Vec3>(mesh, directions, passes, {}, {}, [] { return Vec3(Vec3::Zero()); }, [](const Vec3& next, const Vec3& before) {
     const double length = next.norm();
     return length > 0 ? Vec3(next / length) : before;
   });

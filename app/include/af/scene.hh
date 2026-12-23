@@ -109,11 +109,13 @@ public:
   void draw(const DrawContext& context) override;
   std::span<const double> field(std::string_view name) const override;
   // "mean" and "gauss" as computed from the mesh, after `smoothing` Laplace
-  // passes (for "gauss" among the vertices off the border, where it means
-  // nothing); a field set with setField() as it is.
+  // passes among the vertices off the border; a vertex of the border, where
+  // the estimates mean little, then has the mean of its neighbours off it.
+  // A field set with setField() as it is.
   std::span<const double> shownField(std::string_view name, int smoothing) const override;
   // The normals that the reflection maps use with `smoothing` passes: those
-  // estimated from the mesh smoothed, normals given with the mesh as they are.
+  // estimated from the mesh smoothed (but for the border, which stays),
+  // normals given with the mesh as they are.
   std::span<const Vec3> shownNormals(int smoothing) const;
   std::span<const Vec3> handles(const Style& style) const override;
   void moveHandle(std::size_t index, const Vec3& position) override;

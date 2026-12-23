@@ -36,24 +36,34 @@ std::vector<std::array<Index, 2>> uniqueEdges(const TriMesh& mesh);
 /// exactly one triangle. (1 or 0.) O(triangles) expected.
 std::vector<char> borderVertices(const TriMesh& mesh);
 
-/// Laplace smoothing of a value per vertex, with uniform weights: `passes`
-/// times, every vertex gets the mean of its own value and the mean of the
-/// values at the vertices it shares an edge with,
+/// Laplace smoothing of a value per vertex: `passes` times, every vertex gets
+/// the mean of its own value and a weighted mean of the values at the
+/// vertices it shares a triangle with,
 ///
-///   x(v) <- x(v) / 2 + (sum of x(w) over the neighbours w of v) / (2 n(v)).
+///   x(v) <- x(v) / 2 + (sum of w(v, u) x(u)) / (2 * sum of w(v, u)).
 ///
-/// A vertex without neighbours keeps its value. A constant stays what it is;
-/// what varies from vertex to vertex (the noise of a discrete estimate) is
+/// The weights are the mean value coordinates (M. Floater, "Mean value
+/// coordinates", 2003): w(v, u) = (tan(a / 2) + tan(b / 2)) / |u - v|, with a
+/// and b the angles at v of the two triangles on the edge v u. They are
+/// positive, and in a flat piece of mesh the weighted mean of the neighbours
+/// of a vertex is that vertex: a value that varies linearly over the mesh
+/// stays as it is, however uneven the triangles. (With equal weights the mean
+/// is taken at the centroid of the neighbours, which on an uneven mesh is
+/// somewhere else: that adds the unevenness of the mesh to the values.) What
+/// varies from vertex to vertex -- the noise of a discrete estimate -- is
 /// damped most, at the price of flattening sharp features as well.
 ///
-/// `apart`, if given (one flag per vertex): the vertices flagged keep their
-/// values and do not count as neighbours of the others -- for values that mean
-/// nothing there, like gaussCurvature() on the border of a mesh.
+/// The vertices on the border of the mesh (borderVertices()) have their
+/// neighbours on one side only and keep their values. `fixed`, if given (one
+/// flag per vertex), names more vertices that do; `apart`, vertices that keep
+/// their values and are not read by the others either -- for values that mean
+/// nothing there, like the curvature estimates on the border.
 ///
 /// `values` must have one entry per vertex (otherwise it is returned as it
-/// is); passes <= 0 returns it unchanged. O(passes * triangles).
+/// is); passes <= 0 returns it unchanged. Degenerate triangles are passed
+/// over. O(passes * triangles).
 std::vector<double> laplaceSmoothed(const TriMesh& mesh, std::span<const double> values, int passes,
-                                    std::span<const char> apart = {});
+                                    std::span<const char> apart = {}, std::span<const char> fixed = {});
 
 /// The same for unit vectors (normals): every pass is followed by bringing
 /// the vectors back to unit length; one that the pass makes zero keeps its
