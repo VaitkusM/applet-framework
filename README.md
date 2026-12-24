@@ -33,6 +33,8 @@ AF_MAIN(Hello)
 | **Rendering** | Lit surfaces, scalar-field colour maps with iso-lines, slicing, isophotes, environment mapping, wireframe; control points and curves as lit spheres and cylinders or flat dots and lines, in pixel sizes; transparency; several views per applet |
 | **Geometry kernel** (`af_geom`) | Triangle meshes, OBJ / PLY / STL / OFF readers, normals, mean and Gauss curvature, iso-lines of scalar fields, ray picking of mesh points, NURBS curves and surfaces — plain C++ on [Eigen](https://eigen.tuxfamily.org), usable without any graphics |
 | **Interaction** | Orbit camera, picking and dragging of vertices and control points |
+| **Pictures and videos** | Decoding of PNG, JPEG, BMP, GIF and TGA files, and of frames of a video (the browser's decoder; ffmpeg on the desktop), as textures |
+| **Languages** | Interface texts looked up per language (English and Hungarian for the framework's own panels), and a font that has the letters |
 | **Scripting** | One command interface for JavaScript, Python (in the browser via Pyodide, or a local process) and Julia |
 | **Embedding** | Every applet is a static site: host it on GitHub Pages and embed it in any page with an `<iframe>` |
 | **Efficiency** | Compiled C++ with SIMD; frames are drawn only when something changes |

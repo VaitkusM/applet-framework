@@ -94,6 +94,8 @@ What the base class gives you:
 | `view.flat`, `editor.direct` | a 2D applet: a view of a plane (the mouse pans and zooms at the pointer, and never turns the camera) whose handles are dragged directly, like the points of a drawing — see [2D applets](#2d-applets) |
 | `af::panels::plot(...)` | a plot of functions (polylines over a range) in the sidebar; it returns its rectangle, to draw markers into or to take its picture |
 | `af::decodeImage(bytes)`, `af::encodePng(image)` (`af/image.hh`) | pictures: a PNG, JPEG, BMP, GIF or TGA file as RGBA pixels (`af::Image`; a photo taken with the camera on its side comes out upright), and pixels as a PNG file |
+| `af::platform::openFile(accept, done)`, `openFiles(accept, each)` | a file dialog (in the browser; `hasFileDialog()` tells) for one file, or for several at once |
+| `af::platform::decodeVideo(file, request, frame, done, failed)` | frames of a video as `af::Image`s, a given number spread evenly over the video or a part of it, scaled down to a given size; they arrive one by one while the applet runs. The browser's own decoder in the browser, `ffmpeg` on the desktop (`hasVideoDecoder()` tells whether there is one) |
 | `af::Texture` (`af/gpu.hh`) | pixels on the GPU, for a shader of your own or for `ImGui::Image(ImTextureID(texture.id()), size)`; `update()` replaces them (the frames of a video, a picture being computed), `Filter::Nearest` shows them as squares |
 | `requestRedraw()` | needed only when you change something outside the hooks |
 | `af::tr(text)`, `af::trId(text)`, `af::addTranslations(language, table)` (`af/i18n.hh`) | an interface in several languages: texts are written in English and looked up in a table for the language chosen — see [Interface languages](#interface-languages) |
@@ -200,6 +202,39 @@ void gui() override {
   made, before `setup()`.) What the font covers is listed in
   [app/assets/README.md](../app/assets/README.md).
 - Messages of errors (`af::Error`) and of the script commands stay English.
+
+### Pictures and videos
+
+[examples/media](../examples/media/main.cc) is a complete applet around
+these: files dropped onto it, or chosen in a dialog, become textures.
+
+```cpp
+void onFile(af::File file) override {
+  if (af::formatOf(file.name) != "mp4") {
+    af::Image image = af::decodeImage(file.data);          // throws af::Error: shown as a status message
+    texture_ = af::Texture(image.width, image.height, image.rgba.data());
+    return;
+  }
+  af::VideoRequest request;
+  request.frames = 20;       // from the middles of 20 equal parts of the video
+  request.maxSize = 256;     // the longer side, in pixels
+  af::platform::decodeVideo(file, request,
+      [this](af::VideoFrame frame) { frames_.push_back(std::move(frame.image)); },   // one at a time
+      [this](int frames, double seconds) { status(std::to_string(frames) + " frames"); },
+      [this](std::string error) { status(error); });
+}
+```
+
+- An `af::Image` is RGBA, 8 bits a channel, rows from the top. Photos come
+  out upright: the orientation a phone records in a JPEG is applied.
+- A video is decoded by what is there: the browser's `<video>` element in
+  the browser — so the formats are the browser's, MP4 / H.264 and WebM
+  everywhere — and the programs `ffmpeg` and `ffprobe` on the desktop, if
+  they are installed (`af::platform::hasVideoDecoder()`; not on Windows).
+  Either way the frames arrive one per frame of the applet, which goes on
+  drawing and can show them as they come.
+- `ImGui::Image(ImTextureID(texture.id()), size)` shows a texture in the
+  interface; `texture.update(width, height, rgba)` replaces its pixels.
 
 ### Numerics
 

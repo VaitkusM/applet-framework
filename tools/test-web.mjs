@@ -2,15 +2,18 @@
 // test-web.mjs — browser-side tests of the scripting and embedding layer,
 // run against a built applet in headless Chrome:
 //
-//   node tools/test-web.mjs <dist-dir> [bridge] [python] [embed]
+//   node tools/test-web.mjs <dist-dir> [bridge] [python] [embed] [media]
 //
 //   bridge   bridge.js refuses every address that is not on this computer
 //   python   the Python console (?python): Pyodide loads from the CDN, the
 //            appletfw package works in it, the keyboard goes where the focus is
 //   embed    embed.js and ?embed: wheel, keyboard and commands with two
 //            embedded applets on one page (examples/hello/embed-demo.html)
+//   media    pictures, the frames of a video (the browser's decoder) and the
+//            language of the interface, in the applet examples/media, which
+//            is expected beside <dist-dir> (build/web/dist/media)
 //
-// Without names all three run.  Exit status is non-zero if a check fails.
+// Without names all four run.  Exit status is non-zero if a check fails.
 // The other end of the bridge is tested from the clients: `pytest
 // script/python` and script/julia/AppletBridge/test/runtests.jl.
 
@@ -21,7 +24,7 @@ import { launch, serve } from './browser.mjs';
 const tools = dirname(fileURLToPath(import.meta.url));
 const [dist, ...selected] = process.argv.slice(2);
 if (!dist) {
-  console.error('usage: node tools/test-web.mjs <dist-dir> [bridge] [python] [embed]');
+  console.error('usage: node tools/test-web.mjs <dist-dir> [bridge] [python] [embed] [media]');
   process.exit(2);
 }
 
@@ -320,6 +323,127 @@ const tests = {
     check('(touch) after a tap the swipe turns the model instead',
           now.scrollY === 0 && now.direction !== start.direction, `scrollY ${now.scrollY}`);
     await phone.close();
+  },
+
+  async media(browser) {
+    const mediaServer = await serve(resolve(dist, '..', 'media'), join(tools, 'fixtures'));
+    try {
+      const page = await open(browser, `http://127.0.0.1:${mediaServer.address().port}/?lang=hu`, { width: 1000, height: 700 });
+      await page.waitForFunction('window.af !== undefined', { timeout: 30000 });
+      const call = (name, args) => page.evaluate((name, args) => window.af.call(name, args).result, name, args);
+      const failure = (name, args) => page.evaluate((name, args) => {
+        try { window.af.call(name, args); return ''; } catch (error) { return String(error.message || error); }
+      }, name, args);
+      // Hand the applet a file, as if dropped: bytes made in the page by `make`, or fetched from the site.
+      const load = (name, source) => page.evaluate(async (name, source) => {
+        const data = new Uint8Array(await (await fetch(source)).arrayBuffer());
+        window.af.call('file.load', { name }, { data });
+      }, name, source);
+      // The pictures, once no video is at work any more.
+      const pictures = async () => {
+        await page.waitForFunction(() => !window.af.call('media.list').result.decoding, { timeout: 60000 });
+        return (await call('media.list')).pictures;
+      };
+      // Where the bright pixels of picture `index` are: their number and mean column.
+      const square = (index) => page.evaluate((index) => {
+        const rgba = window.af.call('media.get', { index }).arrays.rgba;
+        const [height, width] = rgba.shape;
+        let count = 0, sum = 0;
+        for (let y = 0; y < height; ++y)
+          for (let x = 0; x < width; ++x)
+            if (rgba[4 * (y * width + x)] > 128) { ++count; sum += x; }
+        return { count, x: count ? sum / count : -1, alpha: rgba[3], shape: rgba.shape.join() };
+      }, index);
+
+      // The language: from the URL, and by command.
+      let language = await call('language.get');
+      check('?lang=hu starts the applet in Hungarian', language.language === 'hu', JSON.stringify(language));
+      check('English and Hungarian are on offer', ['en', 'hu'].every((code) => language.languages.includes(code)));
+      check('a language without texts is refused', /unknown language/.test(await failure('language.set', { language: 'tlh' })) &&
+            (await call('language.get')).language === 'hu');
+      await call('language.set', { language: 'en' });
+      check('language.set changes it', (await call('language.get')).language === 'en');
+      await call('language.set', { language: 'hu' });
+
+      // A picture: a PNG painted in the page, 3 x 2 pixels, one of them red.
+      const png = await page.evaluate(() => {
+        const canvas = Object.assign(document.createElement('canvas'), { width: 3, height: 2 });
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#0000ff';
+        context.fillRect(0, 0, 3, 2);
+        context.fillStyle = '#ff0000';
+        context.fillRect(2, 1, 1, 1);
+        return canvas.toDataURL('image/png');
+      });
+      await load('dot.png', png);
+      let list = await pictures();
+      check('a PNG becomes a picture of its size', list.length === 1 && list[0].name === 'dot.png' &&
+            list[0].width === 3 && list[0].height === 2, JSON.stringify(list));
+      const dot = await square(0);
+      check('... with its pixels where they were', dot.shape === '2,3,4' && dot.count === 1 && dot.x === 2 && dot.alpha === 255,
+            JSON.stringify(dot));
+      check('what is no picture is refused', /cannot decode image/.test(await page.evaluate(() => {
+        try { window.af.call('file.load', { name: 'notes.png' }, { data: new Uint8Array([1, 2, 3]) }); return ''; }
+        catch (error) { return String(error.message); }
+      })));
+
+      // A video: clip.webm of the fixtures (see the README there) — a second of a white square
+      // of 16 pixels moving right at 40 pixels a second, 64 x 48.  The applet takes 8 frames.
+      await load('clip.webm', 'clip.webm');
+      list = (await pictures()).slice(1);
+      check('8 frames of the video arrive', list.length === 8, `${list.length}`);
+      check('... in its size', list.every((picture) => picture.width === 64 && picture.height === 48));
+      const times = list.map((picture) => Number(/@ ([\d.]+) s$/.exec(picture.name)?.[1]));
+      check('... from the middles of 8 parts of its second',
+            times.every((time, i) => Math.abs(time - (i + 0.5) / 8) < 0.006), times.join(' '));
+      const squares = [];
+      for (let i = 0; i < list.length; ++i) squares.push(await square(1 + i));
+      check('... each showing the square', squares.every((s) => Math.abs(s.count - 256) < 60 && s.alpha === 255),
+            squares.map((s) => s.count).join(' '));
+      check('... where it is at that time',
+            squares.every((s, i) => Math.abs(s.x - (4 + 7.5 + 40 * times[i])) < 5), squares.map((s) => s.x.toFixed(1)).join(' '));
+      check('... so that every frame differs from the one before', squares.every((s, i) => i === 0 || s.x > squares[i - 1].x + 2));
+
+      // A recording made by the browser itself says nothing of its length; the frames come all the same.
+      const recording = await page.evaluate(async () => {
+        const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 48 });
+        const context = canvas.getContext('2d');
+        const recorder = new MediaRecorder(canvas.captureStream(), { mimeType: 'video/webm' });
+        const chunks = [];
+        recorder.ondataavailable = (event) => chunks.push(event.data);
+        const stopped = new Promise((done) => { recorder.onstop = done; });
+        recorder.start();
+        const began = performance.now();
+        await new Promise((done) => {
+          const paint = () => {
+            const seconds = (performance.now() - began) / 1000;
+            context.fillStyle = '#000';
+            context.fillRect(0, 0, 64, 48);
+            context.fillStyle = '#fff';
+            context.fillRect(4 + 40 * seconds, 16, 16, 16);
+            if (seconds < 1) requestAnimationFrame(paint); else done();
+          };
+          paint();
+        });
+        recorder.stop();
+        await stopped;
+        return URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
+      });
+      const before = (await pictures()).length;
+      await load('recording.webm', recording);
+      list = (await pictures()).slice(before);
+      check('a recording without a length gives its frames too', list.length === 8 && list[0].width === 64, `${list.length}`);
+      const first = await square(before), last = await square(before + list.length - 1);
+      check('... the last later than the first', first.count > 100 && last.x > first.x + 10, `${first.x} ${last.x}`);
+
+      // What is no video: reported in the applet, and nothing is left at work.
+      const count = (await pictures()).length;
+      await page.evaluate(() => window.af.call('file.load', { name: 'notes.webm' }, { data: new Uint8Array(100) }));
+      check('what is no video adds nothing, and the applet goes on', (await pictures()).length === count);
+      await page.close();
+    } finally {
+      mediaServer.close();
+    }
   },
 };
 

@@ -518,9 +518,10 @@ AF_DIST=build/web/dist/hello python -m pytest script/python
 # Julia
 AF_DIST=$PWD/build/web/dist/hello julia --project=script/julia/AppletBridge -e 'using Pkg; Pkg.test()'
 
-# Browser side: bridge refusal, the Python console (needs the network), embedding
+# Browser side: bridge refusal, the Python console (needs the network), embedding,
+# and pictures, videos and languages in examples/media (build/web/dist/media)
 # (once: cd tools && npm install)
-node tools/test-web.mjs build/web/dist/hello [bridge] [python] [embed]
+node tools/test-web.mjs build/web/dist/hello [bridge] [python] [embed] [media]
 ```
 
 These three are run by hand: the continuous integration runs the unit tests

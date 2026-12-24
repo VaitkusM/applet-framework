@@ -29,7 +29,11 @@ browser (Emscripten: WebAssembly + WebGL2, with GLFW provided by Emscripten's
   written in GLSL ES 3.00 and get a different `#version` line per target);
 - there are no threads and no blocking calls;
 - files are read through callbacks (`af/platform.hh`), because a browser has
-  no file system and everything in it is asynchronous.
+  no file system and everything in it is asynchronous;
+- the frames of a video come through callbacks too, from whichever decoder
+  the platform has: a `<video>` element in the browser, the `ffmpeg` program
+  on the desktop, run once per frame from `platform::poll()`, which the
+  `App` calls every turn of its loop.
 
 Differences are confined to `app/src/platform_web.cc` / `platform_native.cc`,
 a few lines of `app/src/app.cc`, `app/include/af/gl.hh`, the shader preamble
@@ -105,6 +109,16 @@ skips in each pass the draw calls that belong to the other.
 Picking is done on the CPU: handles are projected to the screen and the
 nearest one within a few pixels wins. This is exact, needs no extra render
 pass, and works the same in every view.
+
+## Texts
+
+Every text of the interface is written in English and looked up by
+`af::tr()` in a table for the current language (`af/i18n.hh`); the English
+text is the key, and its own fallback. The framework's tables are compiled
+in (`app/src/i18n_hu.cc`), applets add theirs in `setup()`. Two fonts are
+embedded, both scalable and rasterised glyph by glyph as texts need them:
+Dear ImGui's compact one, and a subset of DejaVu Sans that supplies what the
+first lacks or, if the applet says so (`App::Config::font`), sets everything.
 
 ## Scripting
 

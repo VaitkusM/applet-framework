@@ -13,8 +13,9 @@ Read this first; it is the shortest path to a correct change.
 | `web/` | The page around an applet (`shell.html`), its JavaScript API (`af.js`), embedding, bridge, Pyodide. |
 | `cmake/` | `AfApplet.cmake` (`af_add_applet`, the Emscripten link settings of applets), `AfDeps.cmake` (pinned dependencies), `AfFlags.cmake`. |
 | `examples/hello/` | Smallest applet; the template for new ones and the CI smoke test. |
+| `examples/media/` | Pictures, videos and an interface in two languages; the browser tests of these run against it. |
 | `script/` | Python and Julia client packages. |
-| `tools/` | `setup-emsdk.sh`, `env.sh`, `drive.mjs` (headless-browser test driver), `test-web.mjs` (bridge, Python console and embedding tests), `browser.mjs` (their shared helpers). |
+| `tools/` | `setup-emsdk.sh`, `env.sh`, `drive.mjs` (headless-browser test driver), `test-web.mjs` (bridge, Python console, embedding and media tests), `browser.mjs` (their shared helpers). |
 
 ## Build and test (always do both targets)
 
@@ -48,6 +49,8 @@ any script command (`af.call('help').result` lists them).
   picture outside the `App` hooks must call `App::requestRedraw()`.
 - **No blocking.** There are no threads in the browser build and the main
   thread must stay responsive; file access is callback-based (`af/platform.hh`).
+  Work that takes long is cut into steps that `platform::poll()` takes one
+  at a time (the desktop's video decoding, which runs ffmpeg once per frame).
 - **Emscripten flags live in the framework** (`cmake/AfFlags.cmake`,
   `cmake/AfApplet.cmake`; the GLFW port in `app/CMakeLists.txt`), never in
   an applet's CMakeLists. Exception mode and SIMD must match across
