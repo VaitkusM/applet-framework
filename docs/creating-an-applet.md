@@ -94,6 +94,7 @@ What the base class gives you:
 | `view.flat`, `editor.direct` | a 2D applet: a view of a plane (the mouse pans and zooms at the pointer, and never turns the camera) whose handles are dragged directly, like the points of a drawing — see [2D applets](#2d-applets) |
 | `af::panels::plot(...)` | a plot of functions (polylines over a range) in the sidebar; it returns its rectangle, to draw markers into or to take its picture |
 | `requestRedraw()` | needed only when you change something outside the hooks |
+| `config.font` | the font of the interface: `Font::Compact` (the default, of fixed pitch) or `Font::Text` (proportional, with ő, ű, Greek and mathematical symbols) |
 | `af::platform::remember(key, data)`, `recall(key)`, `forget(key)` | a few small pieces of data that outlive the session (a list of recent files, say): the page's `localStorage` in the browser, a configuration folder on the desktop; they fail quietly where there is no storage |
 | `af::RecentFiles` (`af/recent.hh`) | the list behind a *File > Recent* menu: the last files opened (twenty at most), with their contents, kept between sessions with `remember()`; `remove(index)` takes one off |
 

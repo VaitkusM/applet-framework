@@ -23,6 +23,9 @@
 #include <utility>
 #include <vector>
 
+extern "C" const unsigned char af_asset_text_font[];
+extern "C" const unsigned int af_asset_text_font_size;
+
 namespace af {
 namespace {
 
@@ -35,6 +38,11 @@ constexpr double kNever = std::numeric_limits<double>::infinity();
 // GLFW callbacks carry no user data that is safe to use alongside Dear ImGui's
 // backend, and there is exactly one application per process.
 App* theApp = nullptr;
+
+// Pixels per em of the fonts, before the scale of the monitor.  The text
+// font is drawn larger in its em than the compact one: set a little smaller,
+// its letters come out the same height (and the lines somewhat closer).
+constexpr float kCompactFontSize = 15.0f, kTextFontSize = 14.0f;
 
 }  // namespace
 
@@ -502,9 +510,21 @@ int App::run(int argc, char** argv) {
   ImGuiIO& io = ImGui::GetIO();
   io.IniFilename = nullptr;  // no layout file: applets start the same way every time
   io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-  io.Fonts->AddFontDefaultVector();  // the embedded scalable font: crisp at any pixel density
+  // Both fonts are scalable and embedded: crisp at any pixel density, and no
+  // file to load.  Glyphs are rasterised when first used, so the size of
+  // the text font's repertoire costs nothing.
+  ImFontConfig textFont;
+  textFont.FontDataOwnedByAtlas = false;  // the bytes are part of the program
+  if (config.font == Config::Font::Compact) {
+    io.Fonts->AddFontDefaultVector();
+    // What the compact font lacks (ő, ű, Greek, arrows, ...) comes from the
+    // text font instead of showing as "?".
+    textFont.MergeMode = true;
+  }
+  io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(af_asset_text_font), int(af_asset_text_font_size), 0.0f,
+                                 &textFont);
   ImGui::StyleColorsDark();
-  ImGui::GetStyle().FontSizeBase = 15.0f;
+  ImGui::GetStyle().FontSizeBase = config.font == Config::Font::Compact ? kCompactFontSize : kTextFontSize;
   ImGui::GetStyle().ScaleAllSizes(monitorScale);
   ImGui::GetStyle().FontScaleDpi = monitorScale;
   ImGui_ImplGlfw_InitForOpenGL(s.window, true);

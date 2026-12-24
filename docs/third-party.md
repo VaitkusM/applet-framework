@@ -11,6 +11,7 @@
 | [doctest](https://github.com/doctest/doctest) | 2.5.3 | unit tests (not part of applets) | MIT |
 | [glad](https://github.com/Dav1dde/glad) output | 2.0.8 | OpenGL loader on the desktop (`app/third_party/glad`) | CC0 / Apache-2.0 |
 | `app/assets/environment.png` | – | environment map | from [geo-framework](https://github.com/salvipeter/geo-framework), MIT, © 2023 Peter Salvi |
+| [DejaVu Sans](https://dejavu-fonts.github.io) (`app/assets/DejaVuSans-subset.ttf`) | 2.37, a subset | text font of the interface, and the letters the compact font lacks | [Bitstream Vera / Arev licence](../app/assets/DejaVuSans-LICENSE.txt) (free to use, embed and redistribute; DejaVu's own changes are in the public domain), © 2003 Bitstream, Inc., © 2006 Tavmjong Bah |
 | [Emscripten](https://emscripten.org) | see `emsdk-version.txt` | compiler toolchain and run-time library | MIT / NCSA |
 
 Versions are pinned in `cmake/AfDeps.cmake`. The viewer design, the discrete

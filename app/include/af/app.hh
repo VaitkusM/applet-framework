@@ -45,6 +45,14 @@ public:
     std::string title = "Applet";      // window title (desktop)
     int width = 1280, height = 800;    // initial window size (desktop)
     Vec3 background{0.2, 0.2, 0.2};    // of the main view
+    // The font of the interface.  Compact: Dear ImGui's own, of fixed pitch,
+    // which has the letters of Western European languages (Basic Latin and
+    // Latin-1); a letter it lacks is taken from the text font.  Text: a
+    // proportional font (DejaVu Sans) for all of it, with Latin Extended-A,
+    // Greek, arrows, mathematical operators and geometric shapes — for an
+    // interface in a language such as Hungarian, or one that sets formulas.
+    enum class Font { Compact, Text };
+    Font font = Font::Compact;
   };
 
   App();

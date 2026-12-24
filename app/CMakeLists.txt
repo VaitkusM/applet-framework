@@ -42,6 +42,7 @@ target_include_directories(af SYSTEM PRIVATE ${af_stb_SOURCE_DIR})
 target_link_libraries(af PUBLIC af_geom af_imgui nlohmann_json::nlohmann_json)
 af_enable_warnings(af)
 af_embed_asset(af environment_png assets/environment.png)
+af_embed_asset(af text_font assets/DejaVuSans-subset.ttf)
 # stb is third-party code compiled in one of our translation units.
 set_source_files_properties(src/stb_impl.cc PROPERTIES COMPILE_OPTIONS "-w")
 

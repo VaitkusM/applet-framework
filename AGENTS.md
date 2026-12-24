@@ -8,6 +8,7 @@ Read this first; it is the shortest path to a correct change.
 |---|---|
 | `geom/` | `af_geom`: numerical / geometry kernel. Eigen only, no graphics. Unit-tested (doctest). |
 | `app/` | `af`: App, View / Camera, Renderer, Scene and objects, HandleEditor, panels, commands, platform layer. |
+| `app/assets/` | Files compiled into `af`: the environment map, the text font (`README.md` there says how the font was made). |
 | `app/src/shaders.hh` | All GLSL. Written for GLSL ES 3.00; must also compile as `#version 330 core`. |
 | `web/` | The page around an applet (`shell.html`), its JavaScript API (`af.js`), embedding, bridge, Pyodide. |
 | `cmake/` | `AfApplet.cmake` (`af_add_applet`, the Emscripten link settings of applets), `AfDeps.cmake` (pinned dependencies), `AfFlags.cmake`. |
