@@ -123,6 +123,7 @@ can only change the applet's own, public state.
 | Parameter | Effect |
 |---|---|
 | `?embed` | Guest mode, see [above](#a-plain-iframe). |
+| `?lang=<code>` | The language of the interface, e.g. `?lang=hu`; English (`en`) without it. The framework's own panels are available in English and Hungarian, an applet's texts in the languages it was translated to. |
 | `?file=<url>` | Load a file at start-up, as if it had been dropped on the applet (if the applet handles files); may be repeated. Relative addresses are relative to the applet's page. |
 | `?python` | Show the Python console. `?python=<url>` also loads a script into it. See [scripting.md](scripting.md#python-in-the-browser). |
 | `?bridge=ws://127.0.0.1:<port>/<token>` | Connect to a local Python or Julia process. Written by `appletfw.serve()` / `AppletBridge.serve()`, not by hand; addresses that are not on this computer are refused. See [scripting.md](scripting.md#the-wire-format). |

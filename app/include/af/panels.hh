@@ -1,6 +1,8 @@
 // Ready-made Dear ImGui panels for the framework's own types.  Each function
 // emits widgets into the current window and returns true if the user changed
 // something.
+// Their texts are in the language of the interface (af/i18n.hh); labels the
+// caller passes are shown as they are.
 #pragma once
 
 #include <af/scene.hh>

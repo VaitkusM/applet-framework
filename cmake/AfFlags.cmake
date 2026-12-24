@@ -21,6 +21,11 @@ endif()
 add_library(af_flags INTERFACE)
 target_link_libraries(af_flags INTERFACE af_abi_flags)
 target_compile_features(af_flags INTERFACE cxx_std_20)
+if(MSVC)
+  # The sources are UTF-8, and so are the texts in them (translations): the
+  # compiler is told, or it would take them for the system's code page.
+  target_compile_options(af_flags INTERFACE /utf-8)
+endif()
 
 # Warnings for the framework's own sources (not propagated to dependents).
 function(af_enable_warnings target)

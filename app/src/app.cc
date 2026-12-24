@@ -2,6 +2,7 @@
 
 #include <af/commands.hh>
 #include <af/gl.hh>
+#include <af/i18n.hh>
 
 #include <GLFW/glfw3.h>
 #include <imgui_impl_glfw.h>
@@ -17,9 +18,11 @@
 #include <cmath>
 #include <cstdio>
 #include <deque>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -43,6 +46,22 @@ App* theApp = nullptr;
 // font is drawn larger in its em than the compact one: set a little smaller,
 // its letters come out the same height (and the lines somewhat closer).
 constexpr float kCompactFontSize = 15.0f, kTextFontSize = 14.0f;
+
+// A message with its parts put in: each "%s" of `pattern` — a text that has
+// been through tr() — gives way to the next of `parts`.  (Not printf: a
+// translation is data, and must not be able to ask for more than there is.)
+std::string fill(std::string_view pattern, std::initializer_list<std::string_view> parts) {
+  std::string message;
+  auto part = parts.begin();
+  for (std::size_t from = 0; from < pattern.size();) {
+    const std::size_t at = pattern.find("%s", from);
+    message += pattern.substr(from, at - from);
+    if (at == std::string_view::npos) break;
+    if (part != parts.end()) message += *part++;
+    from = at + 2;
+  }
+  return message;
+}
 
 }  // namespace
 
@@ -160,7 +179,7 @@ bool App::beginSidebar(const char* title) {
     ImGui::PushID(title);
     if (ImGui::Button(">")) s.sidebarOpen = true;
     ImGui::PopID();
-    ImGui::SetItemTooltip("Show %s", title);
+    ImGui::SetItemTooltip("%s", fill(tr("Show %s"), {title}).c_str());
     ImGui::End();
     return false;
   }
@@ -432,7 +451,7 @@ void App::frame() {
   try {
     renderFrame();
   } catch (const std::exception& e) {
-    const std::string message = std::string("Internal error: ") + e.what();
+    const std::string message = fill(tr("Internal error: %s"), {e.what()});
     if (message != s.statusText) std::fprintf(stderr, "%s\n", message.c_str());
     status(message);
   }
@@ -442,10 +461,12 @@ int App::run(int argc, char** argv) {
   Impl& s = *impl_;
   theApp = this;
   platform::init(argc, argv);
+  // The language asked for at start-up; the applet's own tables come in setup().
+  if (const auto code = platform::option("lang"); code && !code->empty()) setLanguage(*code);
 
   glfwSetErrorCallback([](int, const char* description) { std::fprintf(stderr, "GLFW: %s\n", description); });
   if (!glfwInit()) {
-    platform::fatal("The window system could not be initialised.");
+    platform::fatal(tr("The window system could not be initialised."));
     return 1;
   }
 #if defined(__EMSCRIPTEN__)
@@ -467,7 +488,7 @@ int App::run(int argc, char** argv) {
   s.window = glfwCreateWindow(int(config.width * monitorScale), int(config.height * monitorScale),
                               config.title.c_str(), nullptr, nullptr);
   if (!s.window) {
-    platform::fatal("This applet needs WebGL 2 (OpenGL 3.3 on the desktop), which is not available here.");
+    platform::fatal(tr("This applet needs WebGL 2 (OpenGL 3.3 on the desktop), which is not available here."));
     glfwTerminate();
     return 1;
   }
@@ -536,7 +557,7 @@ int App::run(int argc, char** argv) {
   try {
     renderer_ = std::make_unique<Renderer>();
   } catch (const std::exception& e) {
-    platform::fatal(std::string("The renderer could not be set up: ") + e.what());
+    platform::fatal(fill(tr("The renderer could not be set up: %s"), {e.what()}));
     return 1;
   }
   // A first guess of the main view's rectangle, for code in setup() that
@@ -561,7 +582,7 @@ int App::run(int argc, char** argv) {
   setup();
   for (const std::string& location : platform::startupFiles())
     platform::fetch(location, s.deliver,
-                    [this, location](std::string error) { status("Cannot load " + location + ": " + error); });
+                    [this, location](std::string error) { status(fill(tr("Cannot load %s: %s"), {location, error})); });
 
 #if !defined(__EMSCRIPTEN__)
   // `--screenshot=file.png`: draw the start-up state, save it and quit.  Used

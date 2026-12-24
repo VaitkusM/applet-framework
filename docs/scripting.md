@@ -329,6 +329,8 @@ listed result returns nothing (`null`, `None`, `nothing`).
 |---|---|---|
 | `style.set` | any of the options below | |
 | `style.get` | | all options |
+| `language.set` | `{language}` | Sets the language of the interface: `"en"`, `"hu"`, ... — one that the applet has texts in; any other is an error |
+| `language.get` | | `{language, languages}`: the code of the current language, and the codes `language.set` takes |
 | `camera.fit` | | Frames the whole scene |
 | `camera.set` | any of `{target, direction, up, distance, orthographic}` | `direction` is where the camera looks; `up` only counts together with `direction`; an unknown key is an error |
 | `camera.get` | | `{target, direction, up, distance, orthographic}` |

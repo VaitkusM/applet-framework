@@ -5,6 +5,7 @@
 #include <af/commands.hh>
 #include <af/edit.hh>
 #include <af/geom/geom.hh>
+#include <af/i18n.hh>
 #include <af/panels.hh>
 #include <af/platform.hh>
 #include <af/recent.hh>

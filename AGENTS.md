@@ -78,5 +78,12 @@ any script command (`af.call('help').result` lists them).
 - **A new script command** → `af::commands().add(...)` in the applet's
   `setup()`, or in `app/src/app_commands.cc` if every applet should have it;
   document it in `docs/scripting.md`.
+- **A new text in the framework's interface** → wrap it in `af::tr()` (or
+  `af::trId()` for the label of a widget) and add its translation to every
+  table (`app/src/i18n_hu.cc`).
+- **A new language** → for the framework's own texts a table
+  `app/src/i18n_<code>.cc` like the Hungarian one, added in `app/src/i18n.cc`;
+  for an applet's texts `af::addTranslations(code, table)` in its `setup()`.
+  See `af/i18n.hh`.
 - **A new dependency** → pin it in `cmake/AfDeps.cmake` and list it in
   `docs/third-party.md`.

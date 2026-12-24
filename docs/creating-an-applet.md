@@ -94,6 +94,7 @@ What the base class gives you:
 | `view.flat`, `editor.direct` | a 2D applet: a view of a plane (the mouse pans and zooms at the pointer, and never turns the camera) whose handles are dragged directly, like the points of a drawing — see [2D applets](#2d-applets) |
 | `af::panels::plot(...)` | a plot of functions (polylines over a range) in the sidebar; it returns its rectangle, to draw markers into or to take its picture |
 | `requestRedraw()` | needed only when you change something outside the hooks |
+| `af::tr(text)`, `af::trId(text)`, `af::addTranslations(language, table)` (`af/i18n.hh`) | an interface in several languages: texts are written in English and looked up in a table for the language chosen — see [Interface languages](#interface-languages) |
 | `config.font` | the font of the interface: `Font::Compact` (the default, of fixed pitch) or `Font::Text` (proportional, with ő, ű, Greek and mathematical symbols) |
 | `af::platform::remember(key, data)`, `recall(key)`, `forget(key)` | a few small pieces of data that outlive the session (a list of recent files, say): the page's `localStorage` in the browser, a configuration folder on the desktop; they fail quietly where there is no storage |
 | `af::RecentFiles` (`af/recent.hh`) | the list behind a *File > Recent* menu: the last files opened (twenty at most), with their contents, kept between sessions with `remember()`; `remove(index)` takes one off |
@@ -141,6 +142,62 @@ the larger, the nearer to the viewer. An object that is edited in the plane
 should keep `z = 0` in its `moveHandle()`.
 [applet-curves](https://github.com/VaitkusM/applet-curves) is a complete
 example, with a switch to 3D and back.
+
+### Interface languages
+
+The texts of an interface are written in English and wrapped in `af::tr()`;
+a table per language gives the translations, with the English text as the
+key. A text that has no translation is shown as it is, so English needs no
+table and a translation can grow bit by bit:
+
+```cpp
+static constexpr std::pair<const char*, const char*> kHungarian[] = {
+    {"My applet", "Az én appletem"},
+    {"Degree", "Fokszám"},
+    {"Fit", "Teljes nézet"},
+    {"Drag a control point.", "Húzzon el egy kontrollpontot."},
+};
+
+MyApplet() { config.font = Config::Font::Text; }   // see below
+
+void setup() override { af::addTranslations("hu", kHungarian); }
+
+void gui() override {
+  if (!beginSidebar(af::trId("My applet"))) return;
+  ImGui::SliderInt(af::trId("Degree"), &degree_, 1, 9);
+  if (ImGui::Button(af::trId("Fit"))) fitView();
+  ImGui::TextWrapped("%s", af::tr("Drag a control point."));
+  af::panels::display(style);          // the framework's panels translate themselves
+  endSidebar();
+}
+```
+
+- **`af::trId()` for labels, `af::tr()` for everything else.** Dear ImGui
+  tells widgets and windows apart by their labels. `trId("Degree")` gives
+  `"Fokszám###Degree"`: the translation is shown, and the English text after
+  `###` is the identity, so a window stays where it was and a header stays
+  open when the language changes. Use `tr()` for text that is only shown:
+  `Text`, tooltips, the items of a combo box, status messages.
+- **The language** is `en` at start-up, or the start-up option `lang`
+  (`?lang=hu` in the browser, `--lang=hu` on the desktop), which is read
+  before `setup()`. `af::setLanguage(code)` changes it at any time — from a
+  menu built over `af::languages()`, say — and scripts do the same with the
+  command `language.set`. A language nobody has added a table for shows the
+  English texts.
+- **The framework's own texts** — the panels of `af/panels.hh`, the messages
+  of `App` — come in English and Hungarian. `addTranslations()` for a
+  language that has a table adds to it, and replaces the wording of a text
+  that is there already.
+- **Letters.** Texts are UTF-8. The compact font has the letters of Western
+  European languages only (Basic Latin and Latin-1). A letter it lacks — the
+  Hungarian ő and ű, Greek, arrows, mathematical operators — is taken from a
+  second, proportional font (DejaVu Sans), so nothing shows as `?`, but the
+  mixture is a makeshift: an applet whose language needs such letters sets
+  `config.font = Config::Font::Text` in its constructor, and the whole
+  interface is set in that font. (`config.font` is read when the window is
+  made, before `setup()`.) What the font covers is listed in
+  [app/assets/README.md](../app/assets/README.md).
+- Messages of errors (`af::Error`) and of the script commands stay English.
 
 ### Numerics
 

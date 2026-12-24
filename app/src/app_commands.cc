@@ -2,6 +2,7 @@
 // them; the "help" command lists them at run time.
 #include <af/app.hh>
 #include <af/commands.hh>
+#include <af/i18n.hh>
 
 #include <algorithm>
 #include <cctype>
@@ -407,6 +408,26 @@ Example: {"shading": "field", "field": "mean", "wireframe": true})",
   query("style.get", R"(Get the display options.
 Returns: an object with every option of style.set and its current value.)", [this](const Json&, const Arrays&) {
     return Reply{styleToJson(style), {}};
+  });
+  add("language.set", R"(Set the language of the interface.
+Arguments:
+  language: string - the code of a language that the applet has texts in: "en", "hu", ... (language.get lists them)
+Example: {"language": "hu"})",
+      [](const Json& args, const Arrays&) {
+        const std::string code = args.at("language").get<std::string>();
+        const std::vector<std::string> known = languages();
+        if (std::find(known.begin(), known.end(), code) == known.end()) throw Error("unknown language '" + code + "'");
+        setLanguage(code);
+        return Reply{};
+      });
+  query("language.get", R"(Get the language of the interface.
+Returns:
+  language: string - the code of the language it is in, e.g. "en"
+  languages: a list of strings - the codes that language.set takes)", [](const Json&, const Arrays&) {
+    Reply reply;
+    reply.result["language"] = language();
+    reply.result["languages"] = languages();
+    return reply;
   });
   add("camera.fit", R"(Frame the whole scene in the main view.)", [this](const Json&, const Arrays&) {
     fitView();

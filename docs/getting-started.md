@@ -70,6 +70,7 @@ line on the desktop:
 |---|---|---|
 | `?file=URL` (repeatable) | `path` arguments | files handed to the applet at start-up |
 | `?embed` | `--embed` | start with the sidebar hidden, for small embedded views |
+| `?lang=hu` | `--lang=hu` | the language of the interface (default `en`); texts that the applet has no translation for stay English ([interface languages](creating-an-applet.md#interface-languages)) |
 | `?bridge=ws://127.0.0.1:PORT/TOKEN` | – | connect to a local Python or Julia process ([scripting](scripting.md)) |
 | `?python` or `?python=URL` | – | open the in-browser Python console ([scripting](scripting.md)) |
 | – | `--screenshot=file.png` | draw the start-up state, save it and quit |
