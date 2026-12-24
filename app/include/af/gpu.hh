@@ -121,23 +121,42 @@ private:
   Handle handle_;
 };
 
-// An RGBA8 2D texture with linear filtering and clamped edges.
+// An RGBA8 2D texture with clamped edges.
 class Texture {
 public:
+  // What is shown between the pixels: a blend of the nearest four, or the
+  // nearest one (a picture whose pixels are to be seen as squares).
+  enum class Filter { Linear, Nearest };
+
   Texture() = default;
-  // `rgba` holds width*height*4 bytes, first row = t 0.
-  Texture(int width, int height, const unsigned char* rgba);
-  // Decode an image file held in memory (PNG, JPEG, ...).  Throws on failure.
-  static Texture fromImage(std::span<const unsigned char> encoded);
+  // `rgba` holds width*height*4 bytes, first row = t 0 (null: the contents
+  // are left undefined, for update() to fill).
+  Texture(int width, int height, const unsigned char* rgba, Filter filter = Filter::Linear);
+  // Decode an image file held in memory (see decodeImage() in af/image.hh
+  // for the formats).  Throws af::Error on failure.
+  static Texture fromImage(std::span<const unsigned char> encoded, Filter filter = Filter::Linear);
+
+  // Replace the pixels — the frames of a video, an image that is being
+  // computed.  The storage is kept while the size stays the same.  On a
+  // texture that has none yet (default-constructed) this creates it.  Leaves
+  // the texture bound to the active texture unit.
+  void update(int width, int height, const unsigned char* rgba);
 
   void bind(int unit) const {
     glActiveTexture(GL_TEXTURE0 + GLenum(unit));
     glBindTexture(GL_TEXTURE_2D, handle_.id());
   }
   explicit operator bool() const { return bool(handle_); }
+  // The GL name, e.g. for ImGui::Image(ImTextureID(texture.id()), size); 0 if there is no texture.
+  GLuint id() const { return handle_.id(); }
+  // The size in pixels; 0 if there is no texture.
+  int width() const { return width_; }
+  int height() const { return height_; }
 
 private:
   detail::GlHandle<detail::deleteTexture> handle_;
+  int width_ = 0, height_ = 0;
+  Filter filter_ = Filter::Linear;
 };
 
 }  // namespace af

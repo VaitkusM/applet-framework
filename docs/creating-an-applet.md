@@ -93,6 +93,8 @@ What the base class gives you:
 | `capture(done)`, `capture(done, region)` | a picture of the window, or of a rectangle of it, delivered as PNG when the frame is complete |
 | `view.flat`, `editor.direct` | a 2D applet: a view of a plane (the mouse pans and zooms at the pointer, and never turns the camera) whose handles are dragged directly, like the points of a drawing — see [2D applets](#2d-applets) |
 | `af::panels::plot(...)` | a plot of functions (polylines over a range) in the sidebar; it returns its rectangle, to draw markers into or to take its picture |
+| `af::decodeImage(bytes)`, `af::encodePng(image)` (`af/image.hh`) | pictures: a PNG, JPEG, BMP, GIF or TGA file as RGBA pixels (`af::Image`; a photo taken with the camera on its side comes out upright), and pixels as a PNG file |
+| `af::Texture` (`af/gpu.hh`) | pixels on the GPU, for a shader of your own or for `ImGui::Image(ImTextureID(texture.id()), size)`; `update()` replaces them (the frames of a video, a picture being computed), `Filter::Nearest` shows them as squares |
 | `requestRedraw()` | needed only when you change something outside the hooks |
 | `af::tr(text)`, `af::trId(text)`, `af::addTranslations(language, table)` (`af/i18n.hh`) | an interface in several languages: texts are written in English and looked up in a table for the language chosen — see [Interface languages](#interface-languages) |
 | `config.font` | the font of the interface: `Font::Compact` (the default, of fixed pitch) or `Font::Text` (proportional, with ő, ű, Greek and mathematical symbols) |

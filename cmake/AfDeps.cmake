@@ -73,7 +73,7 @@ endif()
 # af_gui_deps() is called from app/CMakeLists.txt so that a consumer who only
 # wants the numerical kernel (`af_geom`) fetches nothing else.
 macro(af_gui_deps)
-  # --- stb: PNG decode (textures) and encode (screenshots) -------------------
+  # --- stb: image decoding (textures, af::decodeImage) and PNG encoding -------
   af_fetch_sources(af_stb
     https://github.com/nothings/stb/archive/${AF_STB_COMMIT}.tar.gz
     87e9ecd2d2e0cb8fa35bf5a93ea6ca3999595ea4f0a4738ed1aac0a34cbd4da9)

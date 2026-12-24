@@ -1,6 +1,6 @@
 #include <af/gpu.hh>
 
-#include <stb_image.h>
+#include <af/image.hh>
 
 #include <stdexcept>
 #include <vector>
@@ -68,27 +68,37 @@ GLint Shader::location(const char* name) const {
   return it->second;
 }
 
-Texture::Texture(int width, int height, const unsigned char* rgba) {
-  GLuint id;
-  glGenTextures(1, &id);
-  handle_ = detail::GlHandle<detail::deleteTexture>(id);
-  glBindTexture(GL_TEXTURE_2D, id);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+Texture::Texture(int width, int height, const unsigned char* rgba, Filter filter) : filter_(filter) {
+  update(width, height, rgba);
 }
 
-Texture Texture::fromImage(std::span<const unsigned char> encoded) {
-  int width = 0, height = 0, channels = 0;
-  unsigned char* pixels =
-      stbi_load_from_memory(encoded.data(), int(encoded.size()), &width, &height, &channels, 4);
-  if (!pixels) throw std::runtime_error(std::string("cannot decode image: ") + stbi_failure_reason());
-  Texture texture(width, height, pixels);
-  stbi_image_free(pixels);
-  return texture;
+void Texture::update(int width, int height, const unsigned char* rgba) {
+  if (!handle_) {
+    GLuint id;
+    glGenTextures(1, &id);
+    handle_ = detail::GlHandle<detail::deleteTexture>(id);
+    glBindTexture(GL_TEXTURE_2D, id);
+    const GLint filter = filter_ == Filter::Nearest ? GL_NEAREST : GL_LINEAR;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    width_ = height_ = 0;  // no storage yet (whatever a texture moved from here had)
+  }
+  glBindTexture(GL_TEXTURE_2D, handle_.id());
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  if (width == width_ && height == height_) {
+    if (rgba) glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+  } else {
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    width_ = width;
+    height_ = height;
+  }
+}
+
+Texture Texture::fromImage(std::span<const unsigned char> encoded, Filter filter) {
+  const Image image = decodeImage({reinterpret_cast<const char*>(encoded.data()), encoded.size()});
+  return Texture(image.width, image.height, image.rgba.data(), filter);
 }
 
 }  // namespace af
