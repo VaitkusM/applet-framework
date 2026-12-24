@@ -4,6 +4,7 @@
 
 #include <af/platform.hh>
 
+#include <algorithm>
 #include <unordered_map>
 
 namespace af::platform::detail {
@@ -24,9 +25,15 @@ struct State {
     return nextToken++;
   }
   // Deliver the result of request `token` (or a dropped file for token 0).
-  void resolve(int token, File file) {
+  // `more`: further files follow for the same request (openFiles), which
+  // therefore stays.
+  void resolve(int token, File file, bool more = false) {
     if (token == 0) {
       if (drop) drop(std::move(file));
+    } else if (more) {
+      // (A copy: the handler may start requests of its own, and the map move.)
+      if (const auto request = pending.find(token); request != pending.end())
+        if (const auto done = request->second.done) done(std::move(file));
     } else if (auto node = pending.extract(token)) {
       if (node.mapped().done) node.mapped().done(std::move(file));
     }
@@ -43,6 +50,24 @@ inline State& state() {
   static State s;
   return s;
 }
+
+// A request for frames of a video (decodeVideo), with what was asked for put
+// within bounds.
+struct VideoJob {
+  VideoRequest request;
+  std::function<void(VideoFrame)> frame;
+  std::function<void(int, double)> done;
+  std::function<void(std::string)> failed;
+
+  VideoJob(const VideoRequest& asked, std::function<void(VideoFrame)> frame, std::function<void(int, double)> done,
+           std::function<void(std::string)> failed)
+      : request(asked), frame(std::move(frame)), done(std::move(done)), failed(std::move(failed)) {
+    request.frames = std::max(request.frames, 0);
+    request.maxSize = std::max(request.maxSize, 1);
+    if (!(request.start >= 0)) request.start = 0;  // (also what is no number)
+    if (!(request.end >= 0)) request.end = -1;
+  }
+};
 
 // Whether `key` can name remembered data (see remember() in af/platform.hh).
 inline bool validKey(std::string_view key) {

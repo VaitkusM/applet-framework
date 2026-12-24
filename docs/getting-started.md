@@ -7,6 +7,7 @@
 | Desktop build | CMake ≥ 3.24, [Ninja](https://ninja-build.org), a C++20 compiler (Clang, GCC or MSVC). On Linux also the X11 / Wayland and OpenGL development packages: `sudo apt install xorg-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev` |
 | Browser build | The above, plus the Emscripten SDK (installed by `tools/setup-emsdk.sh`) |
 | Browser tests | Node.js (comes with the Emscripten SDK) and Google Chrome |
+| Videos on the desktop (optional) | [ffmpeg](https://ffmpeg.org) (with `ffprobe`) on the `PATH`: `af::platform::decodeVideo` runs it. Without it applets report that they cannot read videos, and the test of that is skipped. The browser build needs nothing |
 
 All libraries (Eigen, Dear ImGui, GLFW, …) are downloaded by CMake at
 configure time; there are no git submodules.
@@ -42,7 +43,7 @@ extra run-time checks.
 ## Test
 
 ```sh
-ctest --preset native         # unit tests: geometry kernel, script commands, view maths
+ctest --preset native         # unit tests: geometry kernel, script commands, view maths, images, translations
 ctest --preset web            # the same tests compiled to WebAssembly, run by Node.js
 ```
 

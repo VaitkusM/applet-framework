@@ -442,18 +442,28 @@ void App::frame() {
   if (isActive()) glfwPollEvents();
   else glfwWaitEventsTimeout(0.25);
 #endif
-  if (!isActive()) return;
-  s.redraw = false;
-  if (glfwGetTime() >= s.wakeAt) s.wakeAt = kNever;
-  // Hooks must not throw (see app.hh); if one does all the same, the frame is
-  // given up and the applet lives on to say so, instead of ending with an
-  // exception nobody catches.
-  try {
-    renderFrame();
-  } catch (const std::exception& e) {
+  // Hooks and callbacks must not throw (see app.hh); if one does all the
+  // same, the frame is given up and the applet lives on to say so, instead
+  // of ending with an exception nobody catches.
+  const auto report = [&](const std::exception& e) {
     const std::string message = fill(tr("Internal error: %s"), {e.what()});
     if (message != s.statusText) std::fprintf(stderr, "%s\n", message.c_str());
     status(message);
+  };
+  // Work that the platform does a step at a time (the frames of a video);
+  // its callbacks ask for a frame of ours.
+  try {
+    platform::poll();
+  } catch (const std::exception& e) {
+    report(e);
+  }
+  if (!isActive()) return;
+  s.redraw = false;
+  if (glfwGetTime() >= s.wakeAt) s.wakeAt = kNever;
+  try {
+    renderFrame();
+  } catch (const std::exception& e) {
+    report(e);
   }
 }
 

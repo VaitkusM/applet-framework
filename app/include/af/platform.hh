@@ -1,10 +1,12 @@
 // Platform services that differ between the browser and the desktop:
-// start-up options, opening / saving / fetching files.
+// start-up options, opening / saving / fetching files, decoding videos.
 //
 // In the browser there is no file system and all of these are asynchronous,
 // so the interface is callback-based on both platforms.  Callbacks run on the
 // main thread, between frames.
 #pragma once
+
+#include <af/image.hh>
 
 #include <functional>
 #include <optional>
@@ -18,6 +20,22 @@ namespace af {
 struct File {
   std::string name;  // file name without directories, e.g. "bunny.obj"
   std::string data;  // the raw bytes
+};
+
+// Frames of a video, decoded by what the platform has: the browser's own
+// decoder (a <video> element) in the browser, the programs `ffmpeg` and
+// `ffprobe` on the desktop, if they are installed (not on Windows).  Which
+// formats can be read depends on that: MP4 / H.264 and WebM nearly everywhere.
+struct VideoRequest {
+  int frames = 30;     // how many: one from the middle of each of so many equal parts of [start, end]
+  int maxSize = 512;   // the longer side of a frame, in pixels; a larger video is scaled down, none is scaled up
+  double start = 0.0;  // seconds from the beginning of the video
+  double end = -1.0;   // seconds; negative, or beyond the end: the end of the video
+};
+struct VideoFrame {
+  int index = 0;      // which of the frames asked for, from 0
+  double time = 0.0;  // where in the video it is, in seconds
+  Image image;        // upright, whichever way the camera was held
 };
 
 namespace platform {
@@ -40,6 +58,11 @@ bool hasFileDialog();
 // Let the user choose a file.  `accept` lists the offered extensions, e.g.
 // ".obj,.ply,.stl".  `done` is called if a file was chosen and read.
 void openFile(std::string_view accept, std::function<void(File)> done);
+
+// The same for several files: the dialog lets the user choose more than one,
+// and `each` is called once per file chosen, in the order of the dialog's
+// list, as each has been read.
+void openFiles(std::string_view accept, std::function<void(File)> each);
 
 // Hand a file to the user: a download in the browser, a file in the current
 // directory on the desktop.  Returns false if it could not be written.
@@ -74,6 +97,28 @@ std::optional<File> readData(std::string_view dataDir, std::string_view path);
 bool remember(std::string_view key, std::string_view data);
 std::optional<std::string> recall(std::string_view key);
 void forget(std::string_view key);
+
+// Whether decodeVideo() can work here at all (desktop: whether the two
+// programs are on the PATH, looked up once).
+bool hasVideoDecoder();
+
+// Decode frames of `video` (the bytes of a video file).  `frame` is called
+// once per frame, in order, each as soon as it is there — a frame at a time,
+// between the frames the applet draws, so the applet goes on running and can
+// show what has arrived.  Then `done` is called with the number of frames
+// delivered and the length of the video in seconds; or, if the video cannot
+// be read, `failed` with the reason, at whatever point that turns out.
+// (Fewer frames than asked for are delivered if the video has none at some
+// of the times.)  Several requests may be under way at once; each gets its
+// own frames in order.
+void decodeVideo(const File& video, const VideoRequest& request, std::function<void(VideoFrame)> frame,
+                 std::function<void(int frames, double duration)> done,
+                 std::function<void(std::string error)> failed);
+
+// Take the next step of the work in hand (desktop: one frame of a video; a
+// browser works by itself).  Called by App once per turn of its loop; a
+// program without an App calls it until its callbacks have run.
+void poll();
 
 // Called with every file dropped onto the window / canvas.
 void onDrop(std::function<void(File)> handler);

@@ -67,6 +67,8 @@ if(AF_BUILD_TESTS)
                           tests/test_platform.cc tests/test_scene.cc tests/test_view.cc)
   target_link_libraries(af_tests PRIVATE af doctest::doctest)
   af_enable_warnings(af_tests)
+  # (Read by the desktop build only; under node there is no such directory.)
+  target_compile_definitions(af_tests PRIVATE AF_TEST_FIXTURES="${AF_ROOT}/tools/fixtures")
   if(EMSCRIPTEN)
     # Run by node under ctest; nothing here touches the canvas.
     target_link_options(af_tests PRIVATE -sENVIRONMENT=node -sALLOW_MEMORY_GROWTH)
