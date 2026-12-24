@@ -13,8 +13,10 @@ at run time to use the standard shading modes.
 
 `DejaVuSans-subset.ttf` holds the glyphs of DejaVu Sans for Basic Latin,
 Latin-1 Supplement, Latin Extended-A (Hungarian ő and ű among them), Greek and
-Coptic, General Punctuation, super- and subscripts, Letterlike Symbols, Arrows,
-Mathematical Operators, Geometric Shapes, and ✓ ✗ — 1116 characters in 98 kB,
+Coptic, General Punctuation, super- and subscripts (digits and the letters
+that formulas use: ᵀ, ᵢ, ⱼ, ...), Letterlike Symbols, Arrows, Mathematical
+Operators, Geometric Shapes, the angle brackets ⟨ ⟩ and ✓ ✗ — 1179 characters
+in 102 kB,
 without hinting, kerning and layout tables, which Dear ImGui does not use. It
 was made from `ttf/DejaVuSans.ttf` of the release archive
 [dejavu-fonts-ttf-2.37.tar.bz2](https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2)
@@ -23,7 +25,7 @@ with `pyftsubset` of [fontTools](https://github.com/fonttools/fonttools) 4.51.0:
 
 ```sh
 pyftsubset DejaVuSans.ttf --output-file=DejaVuSans-subset.ttf \
-  --unicodes="U+0020-007E,U+00A0-017F,U+0370-03FF,U+2010-205E,U+2070-209F,U+2100-214F,U+2190-21FF,U+2200-22FF,U+25A0-25FF,U+2713,U+2717" \
+  --unicodes="U+0020-007E,U+00A0-017F,U+0370-03FF,U+1D2C-1D6A,U+2010-205E,U+2070-209F,U+2100-214F,U+2190-21FF,U+2200-22FF,U+25A0-25FF,U+2713,U+2717,U+27E8,U+27E9" \
   --no-hinting --drop-tables+=GDEF,GPOS,GSUB,MATH,kern,gasp \
   --name-IDs=0,1,2,3,4,5,6,13,14
 ```
