@@ -2,6 +2,7 @@
 
 #include "shaders.hh"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -287,6 +288,8 @@ void Renderer::drawMesh(const MeshBuffers& mesh, const Style& style, Range field
   s.set("uIsoStep", style.isolines > 0
                         ? float((fieldRange.max - fieldRange.min) / (style.isolines + 1))
                         : 0.0f);
+  s.set("uBanding", int(style.banding));
+  s.set("uBands", float(std::clamp(style.bands, limits::kMinBands, limits::kMaxBands)));
   s.set("uSliceDirection", toFloat(style.slicingDirection));
   s.set("uSliceScale", float(style.slicingScale));
   environment_.bind(0);

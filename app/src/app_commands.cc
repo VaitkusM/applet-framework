@@ -32,6 +32,7 @@ E parseEnum(const Json& j, const char* const (&names)[N], const char* what) {
 constexpr const char* kShadingNames[] = {"plain", "field", "slicing", "isophotes", "environment"};
 constexpr const char* kColormapNames[] = {"curvature", "viridis"};
 constexpr const char* kRangeModeNames[] = {"robust", "minmax", "manual"};
+constexpr const char* kBandingNames[] = {"continuous", "quantized", "striped"};
 
 Json styleToJson(const Style& s) {
   Json j;
@@ -46,6 +47,8 @@ Json styleToJson(const Style& s) {
   j["cutoff"] = s.cutoff;
   j["range"] = Json::array({s.range.min, s.range.max});
   j["isolines"] = s.isolines;
+  j["banding"] = kBandingNames[int(s.banding)];
+  j["bands"] = s.bands;
   j["smoothing"] = s.smoothing;
   j["slicingDirection"] = toJson(s.slicingDirection);
   j["slicingScale"] = s.slicingScale;
@@ -89,6 +92,11 @@ void styleFromJson(const Json& j, Style& s) {
     } else if (key == "isolines") {
       s.isolines = value.get<int>();
       if (s.isolines < 0) throw Error("isolines must not be negative");
+    } else if (key == "banding") {
+      s.banding = parseEnum<Banding>(value, kBandingNames, "banding");
+    } else if (key == "bands") {
+      s.bands = value.get<int>();
+      if (s.bands < limits::kMinBands || s.bands > limits::kMaxBands) throw Error("bands must be from 2 to 256");
     } else if (key == "smoothing") {
       s.smoothing = value.get<int>();
       if (s.smoothing < 0 || s.smoothing > limits::kMaxSmoothing) throw Error("smoothing must be from 0 to 50");
@@ -386,6 +394,8 @@ Arguments (all optional):
   cutoff: number from 0 to 0.5 - for rangeMode "robust"
   range: [min, max] - for rangeMode "manual"; without it, a change to "manual" starts from the range in effect (the robust or the min - max one)
   isolines: integer, 0 or more - iso-lines across the range of the field
+  banding: "continuous" (the colour map), "quantized" (`bands` colours of the map, each for an equal part of the range) or "striped" (white and blue in turn, `bands` pairs across the range and on beyond it) - how the colours follow the field; the last two are not shaded by the light
+  bands: integer from 2 to 256 - for "quantized" and "striped" (default 8)
   smoothing: integer from 0 to 50 - Laplace passes over what is estimated from the triangles of a mesh: the fields "mean" and "gauss", and the normals of the shadings "isophotes" and "environment" (0: none; fields attached and normals given are shown as they are)
   slicingDirection: [x, y, z] - for shading "slicing"
   slicingScale: number, 0 or more - stripe pairs per unit length

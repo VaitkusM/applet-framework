@@ -2,7 +2,7 @@
 // test-web.mjs — browser-side tests of the scripting and embedding layer,
 // run against a built applet in headless Chrome:
 //
-//   node tools/test-web.mjs <dist-dir> [bridge] [python] [embed]
+//   node tools/test-web.mjs <dist-dir> [bridge] [python] [embed] [shading]
 //
 //   bridge   bridge.js refuses every address that is not on this computer
 //   python   the Python console (?python): Pyodide loads from the CDN, the
@@ -10,7 +10,10 @@
 //   embed    embed.js and ?embed: wheel, keyboard and commands with two
 //            embedded applets on one page (examples/hello/embed-demo.html)
 //
-// Without names all three run.  Exit status is non-zero if a check fails.
+//   shading  the quantized and striped colour maps, by the pixels of a
+//            screenshot: which colour where
+//
+// Without names all four run.  Exit status is non-zero if a check fails.
 // The other end of the bridge is tested from the clients: `pytest
 // script/python` and script/julia/AppletBridge/test/runtests.jl.
 
@@ -21,7 +24,7 @@ import { launch, serve } from './browser.mjs';
 const tools = dirname(fileURLToPath(import.meta.url));
 const [dist, ...selected] = process.argv.slice(2);
 if (!dist) {
-  console.error('usage: node tools/test-web.mjs <dist-dir> [bridge] [python] [embed]');
+  console.error('usage: node tools/test-web.mjs <dist-dir> [bridge] [python] [embed] [shading]');
   process.exit(2);
 }
 
@@ -320,6 +323,102 @@ const tests = {
     check('(touch) after a tap the swipe turns the model instead',
           now.scrollY === 0 && now.direction !== start.direction, `scrollY ${now.scrollY}`);
     await phone.close();
+  },
+
+  async shading(browser, site) {
+    const page = await open(browser, `${site}?embed=1`, { width: 900, height: 600 });
+    await page.waitForFunction('window.af !== undefined && af.call !== undefined');
+    const call = (name, args = {}) => page.evaluate((n, a) => af.call(n, a).result, name, args);
+    const fails = (name, args) => page.evaluate((n, a) => { try { af.call(n, a); return null; } catch (e) { return String(e.message ?? e); } }, name, args);
+
+    // A unit square seen from above, with a field that goes from -1 to 1 along x.
+    await page.evaluate(() => {
+      af.call('scene.clear');
+      const points = Object.assign(new Float64Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]), { shape: [4, 3] });
+      const triangles = Object.assign(new Uint32Array([0, 1, 2, 0, 2, 3]), { shape: [2, 3] });
+      af.call('mesh.set', { name: 'square' }, { points, triangles });
+      af.call('mesh.setField', { name: 'square', field: 'x' }, { values: new Float64Array([-1, 1, 1, -1]) });
+      af.call('camera.set', { direction: [0, 0, -1], up: [0, 1, 0], orthographic: true });
+      af.call('camera.fit');
+    });
+    const before = await call('style.get');
+    check('the colour map is continuous to begin with, and has 8 steps when it is not',
+          before.banding === 'continuous' && before.bands === 8, JSON.stringify([before.banding, before.bands]));
+    await call('style.set', { shading: 'field', field: 'x', colormap: 'curvature', rangeMode: 'manual', range: [-1, 1],
+                              wireframe: false, handles: false, isolines: 0 });
+
+    // The colours along the middle of the square: at `count` places, as [t, r, g, b] with t from 0 to 1 across it.
+    const left = await call('camera.project', { point: [0, 0.5, 0] }), right = await call('camera.project', { point: [1, 0.5, 0] });
+    const row = (count) => page.evaluate(async (left, right, count) => {
+      const png = af.call('screenshot').arrays.png;
+      const bitmap = await createImageBitmap(new Blob([png], { type: 'image/png' }));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext('2d');
+      context.drawImage(bitmap, 0, 0);
+      const scale = bitmap.width / window.innerWidth;  // logical pixels to those of the picture
+      const colours = [];
+      for (let k = 0; k < count; ++k) {
+        const t = (k + 0.5) / count;
+        const x = Math.round((left.x + (right.x - left.x) * t) * scale), y = Math.round(left.y * scale);
+        colours.push([t, ...context.getImageData(x, y, 1, 1).data.slice(0, 3)]);
+      }
+      return colours;
+    }, left, right, count);
+    check('the square is seen from above, across the view', right.x - left.x > 200 && Math.abs(right.y - left.y) < 1,
+          JSON.stringify([left, right]));
+    const near = (colour, expected) => colour.every((c, i) => Math.abs(c - expected[i]) <= 3);
+    // (Away from the changes of colour, which are a pixel or so wide.)
+    const clear = (g) => Math.abs(g - Math.round(g)) > 0.08;
+    const distinct = (colours) => new Set(colours.map((c) => c.slice(1).join())).size;
+
+    const continuous = await row(160);
+    check('continuous: a colour per place', distinct(continuous) > 100, `${distinct(continuous)} colours`);
+
+    // Quantized, 4 colours over [-1, 1]: those of the map at -1, -1/3, 1/3 and 1 (hues 240, 160, 80 and 0).
+    await call('style.set', { banding: 'quantized', bands: 4 });
+    const four = [[0, 0, 255], [0, 255, 170], [170, 255, 0], [255, 0, 0]];
+    let wrong = (await row(160)).filter(([t, ...c]) => clear(4 * t) && !near(c, four[Math.min(Math.floor(4 * t), 3)]));
+    check('quantized: four colours, a quarter of the range each, unlit', wrong.length === 0, JSON.stringify(wrong.slice(0, 3)));
+    // ... over [-0.5, 0.5]: the first colour below the range, the last above.
+    await call('style.set', { range: [-0.5, 0.5] });
+    wrong = (await row(160)).filter(([t, ...c]) => clear(8 * t) && !near(c, four[Math.min(Math.max(Math.floor(8 * t - 2), 0), 3)]));
+    check('quantized: beyond the range the colours of its ends', wrong.length === 0, JSON.stringify(wrong.slice(0, 3)));
+    // ... of the other colour map, at the same places: its colours at 0, 1/3, 2/3 and 1 of the range.
+    await call('style.set', { range: [-1, 1], colormap: 'viridis' });
+    const viridis = await row(160);
+    const runs = [0, 1, 2, 3].map((i) => viridis.filter(([t]) => clear(4 * t) && Math.floor(4 * t) === i));
+    check('quantized: four colours of the other map', runs.every((run) => run.length > 20 && distinct(run) === 1) &&
+          distinct(runs.map((run) => run[0])) === 4, JSON.stringify(runs.map((run) => run[0])));
+    // (Dark purple at the lower end, yellow at the upper.)
+    check('... its ends those of the map', runs[0][0][3] > runs[0][0][2] && runs[3][0][1] > 200 && runs[3][0][2] > 200 && runs[3][0][3] < 100,
+          JSON.stringify([runs[0][0], runs[3][0]]));
+    await call('style.set', { colormap: 'curvature' });
+
+    // Striped, 4 pairs over [-1, 1]: white for the first half of every quarter, blue for the second.
+    await call('style.set', { banding: 'striped' });
+    const stripe = (g) => (g - Math.floor(g) < 0.5 ? [255, 255, 255] : [0, 0, 255]);
+    wrong = (await row(160)).filter(([t, ...c]) => clear(8 * t) && !near(c, stripe(4 * t)));
+    check('striped: white and blue in turn, four pairs across the range', wrong.length === 0, JSON.stringify(wrong.slice(0, 3)));
+    // ... over [-0.5, 0.5]: on beyond the range, in step.
+    await call('style.set', { range: [-0.5, 0.5] });
+    wrong = (await row(160)).filter(([t, ...c]) => clear(16 * t) && !near(c, stripe(8 * t - 2)));
+    check('striped: the stripes go on beyond the range', wrong.length === 0, JSON.stringify(wrong.slice(0, 3)));
+    // ... twice as many.
+    await call('style.set', { range: [-1, 1], bands: 8 });
+    wrong = (await row(320)).filter(([t, ...c]) => clear(16 * t) && !near(c, stripe(8 * t)));
+    check('striped: eight pairs', wrong.length === 0, JSON.stringify(wrong.slice(0, 3)));
+
+    // A range without extent has no steps: the colour map as it is, and no error.
+    await call('style.set', { range: [0, 0], banding: 'quantized' });
+    check('a range without extent is drawn', (await row(8)).length === 8);
+
+    // What is not a setting is refused, and leaves the settings.
+    check('fewer than 2 steps are refused', await fails('style.set', { bands: 1 }) !== null);
+    check('more than 256 steps are refused', await fails('style.set', { bands: 257 }) !== null);
+    check('an unknown kind of steps is refused', await fails('style.set', { banding: 'dotted' }) !== null);
+    const after = await call('style.get');
+    check('... and nothing changes', after.banding === 'quantized' && after.bands === 8, JSON.stringify([after.banding, after.bands]));
+    await page.close();
   },
 };
 

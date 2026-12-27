@@ -22,6 +22,24 @@ enum class Colormap {
   Viridis,    // sequential: dark purple (range.min) - yellow (range.max)
 };
 
+// How the colours of Shading::Field follow the field: as the colour map has
+// them, or in steps, which shows unevenness that a smooth map hides (P. Salvi,
+// On the visualization of curvature, WAIT 2025; as in his QDSViewer).  With t
+// the place of a value in the range, 0 at range.min and 1 at range.max, and n
+// = Style::bands:
+enum class Banding {
+  Continuous,  // the colour map
+  // n colours.  Colour i (0 .. n - 1) is for t in [i / n, (i + 1) / n) -- the
+  // first also below the range, the last above -- and is that of the colour
+  // map at i / (n - 1) of the range: the first is the colour of range.min, the
+  // last that of range.max.
+  Quantized,
+  // Two colours in turn, n pairs across the range and on beyond it: white
+  // where the fractional part of n t is below 1/2, blue above.  The colour
+  // changes every (range.max - range.min) / (2 n) of the field.
+  Striped,
+};
+
 // How the value range of the displayed field is chosen.
 enum class RangeMode {
   Robust,  // symmetric about 0, ignoring the `cutoff` fraction of extreme values
@@ -47,6 +65,8 @@ struct Style {
   double cutoff = 0.05;        // RangeMode::Robust: fraction of outliers ignored at each end
   Range range;                 // RangeMode::Manual (the other modes compute it per frame)
   int isolines = 0;            // number of iso-lines drawn across the range (0 = none)
+  Banding banding = Banding::Continuous;
+  int bands = 8;               // Banding::Quantized, Striped: n (limits::kMinBands to kMaxBands)
 
   // Laplace smoothing, as a number of passes (0: none; af::laplaceSmoothed),
   // of what is estimated from the triangles of a mesh and shows their noise:
@@ -75,6 +95,7 @@ inline constexpr float kMinPointSize = 2.0f, kMaxPointSize = 30.0f;
 inline constexpr float kMinLineWidth = 1.0f, kMaxLineWidth = 15.0f;
 inline constexpr float kMinCurveScale = 0.25f, kMaxCurveScale = 5.0f;
 inline constexpr int kMaxSmoothing = 50;  // Style::smoothing
+inline constexpr int kMinBands = 2, kMaxBands = 256;  // Style::bands
 }  // namespace limits
 
 }  // namespace af

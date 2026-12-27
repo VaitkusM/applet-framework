@@ -43,12 +43,16 @@ in float vScalar;
 const int PLAIN = 0, FIELD = 1, SLICING = 2, ISOPHOTES = 3, ENVIRONMENT = 4, FLAT = 5;
 // Values of af::Colormap.
 const int CURVATURE = 0, VIRIDIS = 1;
+// Values of af::Banding.
+const int CONTINUOUS = 0, QUANTIZED = 1, STRIPED = 2;
 
 uniform int uShading;
 uniform vec3 uColor;            // PLAIN, FLAT
 uniform int uColormap;          // FIELD
 uniform vec2 uRange;            // FIELD: (min, max) of the colour map
 uniform float uIsoStep;         // FIELD: scalar distance between iso-lines, 0 = none
+uniform int uBanding;           // FIELD
+uniform float uBands;           // FIELD, QUANTIZED and STRIPED: af::Style::bands (2 or more)
 uniform vec3 uSliceDirection;   // SLICING
 uniform float uSliceScale;      // SLICING: stripe pairs per world unit
 uniform sampler2D uEnvironment; // ENVIRONMENT
@@ -96,6 +100,21 @@ vec3 viridis(float t) {
   return c0 + t * (c1 + t * (c2 + t * (c3 + t * (c4 + t * (c5 + t * c6)))));
 }
 
+// The colour that the colour map has for a value of the field.
+vec3 mapColor(float value) {
+  float span = uRange.y - uRange.x;
+  return uColormap == CURVATURE
+             ? curvatureColor(value)
+             : viridis(span != 0.0 ? clamp((value - uRange.x) / span, 0.0, 1.0) : 0.0);
+}
+
+// QUANTIZED: colour `i` of the uBands colours, i = 0 .. uBands - 1 (clamped):
+// that of the colour map at i / (uBands - 1) of the range.
+vec3 bandColor(float i) {
+  float last = uBands - 1.0;
+  return mapColor(uRange.x + (uRange.y - uRange.x) * clamp(i, 0.0, last) / last);
+}
+
 // Two-sided headlight shading: some ambient light plus a directional light
 // shining along the view axis.
 vec3 lit(vec3 base) {
@@ -116,10 +135,25 @@ void main() {
     color = lit(uColor);
   } else if (uShading == FIELD) {
     float span = uRange.y - uRange.x;
-    vec3 base = uColormap == CURVATURE
-                    ? curvatureColor(vScalar)
-                    : viridis(span != 0.0 ? clamp((vScalar - uRange.x) / span, 0.0, 1.0) : 0.0);
-    color = lit(base);
+    if (uBanding == CONTINUOUS || !(span > 0.0)) {
+      color = lit(mapColor(vScalar));
+    } else {
+      // In steps, and unlit: the colours are to be told apart.  g counts the
+      // steps from the lower end of the range.
+      float g = (vScalar - uRange.x) / span * uBands;
+      if (uBanding == QUANTIZED) {
+        // Step i is for g in [i, i + 1); within half a pixel of an end of it
+        // the colour of the neighbour comes in.
+        float i = floor(g);
+        float inside = g - i, footprint = max(fwidth(g), 1e-6);
+        color = mix(mix(bandColor(i), bandColor(i - 1.0), clamp(0.5 - inside / footprint, 0.0, 1.0)),
+                    bandColor(i + 1.0), clamp(0.5 - (1.0 - inside) / footprint, 0.0, 1.0));
+      } else {
+        // White for the first half of each step, blue for the second.
+        float blue = band(0.25 - abs(fract(g) - 0.75), fwidth(g));
+        color = mix(vec3(1.0), vec3(0.0, 0.0, 1.0), blue);
+      }
+    }
     if (uIsoStep > 0.0) {
       // Dark lines where the field crosses multiples of the step.
       float g = (vScalar - uRange.x) / uIsoStep;

@@ -347,6 +347,8 @@ Style options (an unknown key is an error, and so is a value out of range):
 | `cutoff` | number from 0 to 0.5, for `"robust"` (default 0.05) |
 | `range` | `[min, max]`, for `"manual"`; without it, a change to `"manual"` starts from the range in effect (the robust or the min – max one) |
 | `isolines` | number of iso-lines across the range (0: none) |
+| `banding` | how the colours follow the field: `"continuous"` (the colour map), `"quantized"` (`bands` colours of the map: colour *i* for the *i*-th of `bands` equal parts of the range, and that of the map at *i* / (`bands` − 1) of the range) or `"striped"` (white and blue in turn, `bands` pairs across the range and on beyond it: a change of colour every (max − min) / (2 `bands`)). Quantized and striped maps are not shaded by the light |
+| `bands` | integer from 2 to 256, for `"quantized"` and `"striped"` (default 8) |
 | `smoothing` | Laplace passes (0 to 50; 0: none) over what is estimated from the triangles of a mesh: the fields `"mean"` and `"gauss"`, and the normals of `"isophotes"` and `"environment"`. Fields attached and normals given are shown as they are |
 | `slicingDirection`, `slicingScale` | `[x, y, z]` and stripes per world unit, for `"slicing"` |
 | `solidMarkers` | `true`: control points as spheres, control nets and curves as cylinders; `false`: flat dots and lines |

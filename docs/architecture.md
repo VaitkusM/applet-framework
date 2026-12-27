@@ -75,7 +75,8 @@ and modified anywhere, at any time.
 
 What is drawn, and with which shader programs (`app/src/shaders.hh`):
 
-- **Surfaces**: lighting, the colour maps, iso-lines, slicing stripes,
+- **Surfaces**: lighting, the colour maps (continuous, quantized or
+  striped), iso-lines, slicing stripes,
   isophote rings and the environment map are all computed per fragment from
   position, normal and one scalar attribute. Changing the shading mode or the
   range never re-uploads geometry. Wireframe is the mesh's unique edges drawn

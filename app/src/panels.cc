@@ -67,6 +67,25 @@ bool display(Style& style, std::span<const char* const> fields, bool controlNetT
       }
     }
     changed |= ImGui::SliderInt("Iso-lines", &style.isolines, 0, 40, "%d", ImGuiSliderFlags_AlwaysClamp);
+    static constexpr const char* kBandings[] = {"Continuous", "Quantized", "Striped"};
+    int banding = int(style.banding);
+    if (ImGui::Combo("Scale", &banding, kBandings, IM_ARRAYSIZE(kBandings))) {
+      style.banding = Banding(banding);
+      changed = true;
+    }
+    ImGui::SetItemTooltip("How the colours follow the field. Steps show unevenness that a smooth map hides\n"
+                          "(P. Salvi, On the visualization of curvature, 2025).\n"
+                          "Continuous: the colour map.\n"
+                          "Quantized: n colours of the map, each for an n-th of the range.\n"
+                          "Striped: white and blue in turn, n pairs across the range and on beyond it.\n"
+                          "Quantized and striped maps are not shaded by the light.");
+    if (style.banding != Banding::Continuous) {
+      changed |= ImGui::SliderInt("Steps", &style.bands, limits::kMinBands, 64, "%d", ImGuiSliderFlags_AlwaysClamp);
+      ImGui::SetItemTooltip(style.banding == Banding::Quantized
+                                ? "n: the number of colours. A colour is for (max - min) / n of the field."
+                                : "n: the number of white-and-blue pairs across the range. The colour changes every\n"
+                                  "(max - min) / (2 n) of the field.");
+    }
   } else if (style.shading == Shading::Slicing) {
     double direction[3] = {style.slicingDirection.x(), style.slicingDirection.y(), style.slicingDirection.z()};
     if (ImGui::InputScalarN("Direction", ImGuiDataType_Double, direction, 3, nullptr, nullptr, "%.3f")) {

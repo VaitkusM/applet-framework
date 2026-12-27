@@ -14,7 +14,8 @@
 | [Emscripten](https://emscripten.org) | see `emsdk-version.txt` | compiler toolchain and run-time library | MIT / NCSA |
 
 Versions are pinned in `cmake/AfDeps.cmake`. The viewer design, the discrete
-curvature formulas and the colour map follow geo-framework by Peter Salvi.
+curvature formulas and the colour map follow geo-framework by Peter Salvi. The quantized and striped
+colour maps follow his QDSViewer and "On the visualization of curvature" (WAIT 2025).
 
 ## Scripting (optional, used only when asked for)
 
