@@ -40,6 +40,9 @@ enum class Banding {
   Striped,
 };
 
+// Where in the main view the colour bar of a field is.
+enum class BarPlace { TopLeft, Left, BottomLeft, TopRight, Right, BottomRight };
+
 // How the value range of the displayed field is chosen.
 enum class RangeMode {
   // Symmetric about 0, ignoring the `cutoff` fraction of extreme values.  Of
@@ -70,9 +73,12 @@ struct Style {
   int isolines = 0;            // number of iso-lines drawn across the range (0 = none)
   Banding banding = Banding::Continuous;
   int bands = 8;               // Banding::Quantized, Striped: n (limits::kMinBands to kMaxBands)
-  // The colours of the field with their values, as a bar at the right edge
-  // of the main view (panels::colorBar; App draws it while the field shows).
+  // The colours of the field with their values, as a bar in the main view
+  // with the values to its right (panels::colorBar; App draws it while the
+  // field shows), and where: at the left or the right edge, at the top, in
+  // the middle or at the bottom.
   bool colorBar = true;
+  BarPlace colorBarPlace = BarPlace::BottomRight;
 
   // Laplace smoothing, as a number of passes (0: none; af::laplaceSmoothed),
   // of what is estimated from the triangles of a mesh and shows their noise:

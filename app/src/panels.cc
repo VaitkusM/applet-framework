@@ -17,9 +17,24 @@ void colorBar(const Style& style, Range range, double center, const Rect& view, 
   ImDrawList* draw = ImGui::GetBackgroundDrawList();
   const float font = ImGui::GetFontSize();
   const float width = 14.0f, height = std::clamp(view.h * 0.45f, 60.0f, 280.0f);
-  if (view.h < height + 4 * font || view.w < 120.0f) return;  // no room
-  const float x = view.x + 12.0f, top = view.y + (view.h - height) / 2;
   const double span = range.max - range.min;
+  // The values at five places, written to the right of the bar: the room they and the title take.
+  char labels[5][32];
+  float labelWidth = 0;
+  for (int i = 0; i <= 4; ++i) {
+    std::snprintf(labels[i], sizeof labels[i], "%.3g", range.min + span * i / 4);
+    labelWidth = std::max(labelWidth, ImGui::CalcTextSize(labels[i]).x);
+  }
+  const std::string name(title);
+  const float margin = 12.0f, reach = std::max(width + 7.0f + labelWidth, ImGui::CalcTextSize(name.c_str()).x);
+  if (view.h < height + 4 * font + 2 * margin || view.w < reach + 2 * margin + 60.0f) return;  // no room
+  const int place = int(style.colorBarPlace);
+  const bool right = place >= 3;
+  const float x = right ? view.x + view.w - margin - reach : view.x + margin;
+  // (Under the title; over the status line at the bottom.)
+  const float top = place % 3 == 0 ? view.y + margin + 1.5f * font
+                    : place % 3 == 1 ? view.y + (view.h - height) / 2
+                                     : view.y + view.h - margin - 1.5f * font - height;
   const auto color = [&](double value) {
     const Vec3 c = style.colormap == Colormap::Curvature ? curvatureColor(value, range, center)
                                                          : viridisColor(span != 0 ? (value - range.min) / span : 0.0);
@@ -54,11 +69,8 @@ void colorBar(const Style& style, Range range, double center, const Rect& view, 
   for (int i = 0; i <= 4; ++i) {
     const float y = at(i / 4.0);
     draw->AddLine({x + width, y}, {x + width + 4, y}, IM_COL32(235, 235, 235, 255));
-    char label[32];
-    std::snprintf(label, sizeof label, "%.3g", range.min + span * i / 4);
-    text({x + width + 7, y - font / 2}, label);
+    text({x + width + 7, y - font / 2}, labels[i]);
   }
-  const std::string name(title);
   text({x, top - 1.5f * font}, name.c_str());
 }
 
@@ -121,9 +133,6 @@ bool display(Style& style, std::span<const char* const> fields, bool controlNetT
       }
     }
     changed |= ImGui::SliderInt("Iso-lines", &style.isolines, 0, 40, "%d", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SameLine();
-    changed |= ImGui::Checkbox("Colour bar", &style.colorBar);
-    ImGui::SetItemTooltip("The colours with their values, at the left edge of the view");
     static constexpr const char* kBandings[] = {"Continuous", "Quantized", "Striped"};
     int banding = int(style.banding);
     if (ImGui::Combo("Scale", &banding, kBandings, IM_ARRAYSIZE(kBandings))) {
@@ -142,6 +151,17 @@ bool display(Style& style, std::span<const char* const> fields, bool controlNetT
                                 ? "n: the number of colours. A colour is for (max - min) / n of the field."
                                 : "n: the number of white-and-blue pairs across the range. The colour changes every\n"
                                   "(max - min) / (2 n) of the field.");
+    }
+    // (On lines of their own: the panel may be narrow.)
+    changed |= ImGui::Checkbox("Colour bar", &style.colorBar);
+    ImGui::SetItemTooltip("The colours with their values, in the view");
+    if (style.colorBar) {
+      static constexpr const char* kPlaces[] = {"Top left", "Left", "Bottom left", "Top right", "Right", "Bottom right"};
+      int place = int(style.colorBarPlace);
+      if (ImGui::Combo("Bar at", &place, kPlaces, IM_ARRAYSIZE(kPlaces))) {
+        style.colorBarPlace = BarPlace(place);
+        changed = true;
+      }
     }
   } else if (style.shading == Shading::Slicing) {
     double direction[3] = {style.slicingDirection.x(), style.slicingDirection.y(), style.slicingDirection.z()};

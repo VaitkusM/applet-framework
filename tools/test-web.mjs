@@ -387,7 +387,32 @@ const tests = {
       const scale = bitmap.width / window.innerWidth;
       return [...context.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data.slice(0, 3)];
     }, x, y);
-    check('the colour bar is shown by default', before.colorBar === true, JSON.stringify(before.colorBar));
+    check('the colour bar is shown by default, at the bottom right', before.colorBar === true && before.colorBarPlace === 'bottomRight', JSON.stringify([before.colorBar, before.colorBarPlace]));
+    // At the bottom right: the bar is where the view was empty before (the square is in the middle), its values right of it.
+    const empty = await pixel(60, 300);
+    const found = await page.evaluate(async () => {
+      const bitmap = await createImageBitmap(new Blob([af.call('screenshot').arrays.png], { type: 'image/png' }));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext('2d');
+      context.drawImage(bitmap, 0, 0);
+      const scale = bitmap.width / window.innerWidth, W = window.innerWidth, H = window.innerHeight;
+      // The columns and rows of the right quarter of the view that have pure blue (the foot of the bar).
+      let x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1;
+      for (let y = 0; y < H; y += 2) for (let x = Math.round(0.75 * W); x < W; x += 1) {
+        const c = context.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data;
+        if (c[2] > 240 && c[0] < 12 && c[1] < 40) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      }
+      return { x0, x1, y0, y1, W, H };
+    });
+    check('... in the lower right corner, with room for its values to the right of it',
+          found.x1 - found.x0 >= 10 && found.x1 - found.x0 <= 16 && found.x1 < found.W - 30 && found.x0 > 0.75 * found.W && found.y1 > found.H - 60 && found.y0 > found.H / 2, JSON.stringify(found));
+    for (const place of ['topLeft', 'left', 'bottomLeft', 'topRight', 'right', 'bottomRight']) {
+      await call('style.set', { colorBarPlace: place });
+      check(`the bar can be at ${place}`, (await call('style.get')).colorBarPlace === place);
+    }
+    check('an unknown place of the bar is refused', (await fails('style.set', { colorBarPlace: 'centre' })) !== null);
+    await call('style.set', { colorBarPlace: 'left' });
+    check('... and nothing is where the view was empty', near(empty, [51, 51, 51]), JSON.stringify(empty));
     // (A view 600 high: the bar is 270 high, from y = 165 to 435, and 14 wide from x = 12.)
     const top = await pixel(19, 168), middle = await pixel(19, 300), bottom = await pixel(19, 432);
     check('the colour bar: red at the top, green in the middle, blue at the bottom',

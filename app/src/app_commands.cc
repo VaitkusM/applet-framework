@@ -33,6 +33,7 @@ constexpr const char* kShadingNames[] = {"plain", "field", "slicing", "isophotes
 constexpr const char* kColormapNames[] = {"curvature", "viridis"};
 constexpr const char* kRangeModeNames[] = {"robust", "minmax", "manual"};
 constexpr const char* kBandingNames[] = {"continuous", "quantized", "striped"};
+constexpr const char* kBarPlaceNames[] = {"topLeft", "left", "bottomLeft", "topRight", "right", "bottomRight"};
 
 Json styleToJson(const Style& s) {
   Json j;
@@ -50,6 +51,7 @@ Json styleToJson(const Style& s) {
   j["banding"] = kBandingNames[int(s.banding)];
   j["bands"] = s.bands;
   j["colorBar"] = s.colorBar;
+  j["colorBarPlace"] = kBarPlaceNames[int(s.colorBarPlace)];
   j["smoothing"] = s.smoothing;
   j["slicingDirection"] = toJson(s.slicingDirection);
   j["slicingScale"] = s.slicingScale;
@@ -97,6 +99,8 @@ void styleFromJson(const Json& j, Style& s) {
       s.banding = parseEnum<Banding>(value, kBandingNames, "banding");
     } else if (key == "colorBar") {
       s.colorBar = value.get<bool>();
+    } else if (key == "colorBarPlace") {
+      s.colorBarPlace = parseEnum<BarPlace>(value, kBarPlaceNames, "colorBarPlace");
     } else if (key == "bands") {
       s.bands = value.get<int>();
       if (s.bands < limits::kMinBands || s.bands > limits::kMaxBands) throw Error("bands must be from 2 to 256");
@@ -407,7 +411,8 @@ Arguments (all optional):
   isolines: integer, 0 or more - iso-lines across the range of the field
   banding: "continuous" (the colour map), "quantized" (`bands` colours of the map, each for an equal part of the range) or "striped" (white and blue in turn, `bands` pairs across the range and on beyond it) - how the colours follow the field; the last two are not shaded by the light
   bands: integer from 2 to 256 - for "quantized" and "striped" (default 8)
-  colorBar: true or false - the colours of the field with their values, as a bar at the left edge of the main view
+  colorBar: true or false - the colours of the field with their values to the right of them, as a bar in the main view
+  colorBarPlace: "topLeft", "left", "bottomLeft", "topRight", "right" or "bottomRight" (the default) - where in the view the bar is
   smoothing: integer from 0 to 50 - Laplace passes over what is estimated from the triangles of a mesh: the fields "mean" and "gauss", and the normals of the shadings "isophotes" and "environment" (0: none; fields attached and normals given are shown as they are)
   slicingDirection: [x, y, z] - for shading "slicing"
   slicingScale: number, 0 or more - stripe pairs per unit length
