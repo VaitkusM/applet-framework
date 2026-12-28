@@ -23,6 +23,7 @@ void MeshObject::setMesh(TriMesh mesh, std::vector<Vec3> normals) {
   normalsGiven_ = normals.size() == mesh_.points.size();
   normals_ = normalsGiven_ ? std::move(normals) : vertexNormals(mesh_);
   fields_.clear();
+  fieldInfo_.clear();
   derived_.clear();
   smoothedFields_.clear();
   smoothedNormals_ = {0, {}};
@@ -43,11 +44,18 @@ void MeshObject::setPoints(std::vector<Vec3> points, std::vector<Vec3> normals) 
   touch();
 }
 
-void MeshObject::setField(std::string name, std::vector<double> values) {
+void MeshObject::setField(std::string name, std::vector<double> values, FieldInfo info) {
   if (values.size() != mesh_.points.size())
     throw Error("MeshObject::setField: one value per vertex is required");
+  if (info.floor && !std::isfinite(*info.floor)) throw Error("MeshObject::setField: the least value of a field must be a number");
+  fieldInfo_.insert_or_assign(name, std::move(info));
   fields_.insert_or_assign(std::move(name), std::move(values));
   touch();
+}
+
+FieldInfo MeshObject::fieldInfo(std::string_view name) const {
+  if (const auto it = fieldInfo_.find(name); it != fieldInfo_.end() && fields_.find(name) != fields_.end()) return it->second;
+  return {};
 }
 
 std::span<const double> MeshObject::field(std::string_view name) const {
@@ -126,7 +134,7 @@ void MeshObject::draw(const DrawContext& context) {
     uploadedFieldRevision_ = revision();
     uploadedFieldSmoothing_ = fieldSmoothing;
   }
-  context.renderer.drawMesh(buffers_, style, context.fieldRange);
+  context.renderer.drawMesh(buffers_, style, context.fieldRange, Mat4::Identity(), context.fieldCenter);
 }
 
 // --- SurfaceObject --------------------------------------------------------------
@@ -340,7 +348,8 @@ Range Scene::fieldRange(const Style& style) const {
   }
   Range range;
   if (style.rangeMode == RangeMode::Robust) {
-    range = symmetricRange(values, style.cutoff);
+    const std::optional<double> floor = fieldInfo(style.field).floor;
+    range = floor ? floorRange(values, *floor, style.cutoff) : symmetricRange(values, style.cutoff);
   } else {
     bool any = false;
     for (double v : values) {
@@ -354,9 +363,20 @@ Range Scene::fieldRange(const Style& style) const {
   return range;
 }
 
+FieldInfo Scene::fieldInfo(std::string_view name) const {
+  for (const auto& object : objects)
+    if (object->visible && !object->field(name).empty()) return object->fieldInfo(name);
+  return {};
+}
+
+double Scene::fieldCenter(const Style& style, Range range) const {
+  return fieldInfo(style.field).floor ? (range.min + range.max) / 2 : 0.0;
+}
+
 void Scene::draw(Renderer& renderer, const View& view, const Style& style) const {
-  const DrawContext context{renderer, view, style,
-                            style.shading == Shading::Field ? fieldRange(style) : Range{}};
+  const Range range = style.shading == Shading::Field ? fieldRange(style) : Range{};
+  const DrawContext context{renderer, view, style, range,
+                            style.shading == Shading::Field ? fieldCenter(style, range) : 0.0};
   const auto drawAll = [&] {
     for (const auto& object : objects)
       if (object->visible) object->draw(context);

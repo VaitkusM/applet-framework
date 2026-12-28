@@ -45,3 +45,35 @@ TEST_CASE("curvatureColor clamps values outside the range") {
   CHECK(near(curvatureColor(-1, {0, 4}), {0, 0, 1}));
   CHECK(near(curvatureColor(1, {-2, 0}), {1, 0, 0}));
 }
+
+TEST_CASE("curvatureColor with a centre: green there, blue and red at the ends") {
+  // A field from 0 up, shown over [0, 6] with the middle of the range green.
+  const Range range{0, 6};
+  CHECK(near(curvatureColor(0, range, 3), {0, 0, 1}));
+  CHECK(near(curvatureColor(3, range, 3), {0, 1, 0}));
+  CHECK(near(curvatureColor(6, range, 3), {1, 0, 0}));
+  CHECK(near(curvatureColor(1.5, range, 3), {0, 1, 1}));  // halfway from the centre to the least: cyan
+  CHECK(near(curvatureColor(4.5, range, 3), {1, 1, 0}));  // halfway to the largest: yellow
+  CHECK(near(curvatureColor(-9, range, 3), {0, 0, 1}));
+  CHECK(near(curvatureColor(99, range, 3), {1, 0, 0}));
+  // The centre 0 is the map of a curvature.
+  for (const double v : {-2.0, -0.7, 0.0, 1.3, 4.0}) CHECK(near(curvatureColor(v, {-2, 4}, 0), curvatureColor(v, {-2, 4})));
+  // A range without width.
+  CHECK(near(curvatureColor(1, {1, 1}, 1), {0, 1, 0}));
+}
+
+TEST_CASE("viridisColor runs from dark purple to yellow") {
+  // The tabulated ends and middle of matplotlib's map.
+  const auto close = [](const Vec3& a, const Vec3& b) { return (a - b).cwiseAbs().maxCoeff() < 0.02; };
+  CHECK(close(viridisColor(0), {0.267004, 0.004874, 0.329415}));
+  CHECK(close(viridisColor(0.5), {0.127568, 0.566949, 0.550556}));
+  CHECK(close(viridisColor(1), {0.993248, 0.906157, 0.143936}));
+  // Clamped, and within [0, 1] everywhere.
+  CHECK(viridisColor(-3) == viridisColor(0));
+  CHECK(viridisColor(7) == viridisColor(1));
+  for (int k = 0; k <= 100; ++k) {
+    const Vec3 c = viridisColor(k / 100.0);
+    CHECK(c.minCoeff() >= 0);
+    CHECK(c.maxCoeff() <= 1);
+  }
+}

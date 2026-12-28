@@ -145,10 +145,18 @@ void MeshBuffers::setPoints(std::span<const Vec3> points, std::span<const Vec3> 
   normals_.set<float>(GL_ARRAY_BUFFER, toFloats(normals), GL_DYNAMIC_DRAW);
 }
 
+namespace {
+constexpr float kNoScalar = 1e30f;  // (the vertex shader takes anything above 1e29 as "no value")
+}
+
 void MeshBuffers::setScalars(std::span<const double> values) {
   hasScalars_ = !values.empty();
   if (!hasScalars_) return;
-  const std::vector<float> floats(values.begin(), values.end());
+  // A vertex without a value (kNoValue, or anything that is not a number)
+  // carries kNoScalar, which the shader knows; a float cannot be trusted to
+  // stay NaN on its way through a driver.
+  std::vector<float> floats(values.size());
+  for (std::size_t i = 0; i < values.size(); ++i) floats[i] = std::isfinite(values[i]) ? float(values[i]) : kNoScalar;
   scalars_.set<float>(GL_ARRAY_BUFFER, floats, GL_DYNAMIC_DRAW);
   vao_.bind();
   VertexArray::attribute(kScalar, scalars_, 1);
@@ -269,7 +277,7 @@ float Renderer::clipBias(float depthBias) const {
 }
 
 void Renderer::drawMesh(const MeshBuffers& mesh, const Style& style, Range fieldRange,
-                        const Mat4& model) {
+                        const Mat4& model, double fieldCenter) {
   if (mesh.empty() || (!style.solid && !style.wireframe)) return;
   const float opacity = float(style.surfaceOpacity);
   if (!begin(meshShader_, opacity)) return;
@@ -285,6 +293,7 @@ void Renderer::drawMesh(const MeshBuffers& mesh, const Style& style, Range field
   s.set("uColor", toFloat(style.color));
   s.set("uColormap", int(style.colormap));
   s.set("uRange", Vec2f(float(fieldRange.min), float(fieldRange.max)));
+  s.set("uCenter", float(fieldCenter));
   s.set("uIsoStep", style.isolines > 0
                         ? float((fieldRange.max - fieldRange.min) / (style.isolines + 1))
                         : 0.0f);

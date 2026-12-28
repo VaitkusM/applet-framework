@@ -51,4 +51,13 @@ std::vector<double> gaussCurvature(const TriMesh& mesh);
 /// O(n) time, one allocation.
 Range symmetricRange(std::span<const double> values, double cutoffRatio);
 
+/// The range of a field that has a least value `floor` (a distortion that is
+/// 0, or 1, where there is none): from `floor` to the value below which all
+/// but the fraction `cutoffRatio` (in [0, 1]) of the values lie -- with n
+/// finite values in ascending order and k = floor(n * cutoffRatio),
+/// sorted[k ? n-k : n-1] --, and never less than `floor`. Non-finite values
+/// are ignored; without a finite value {floor, floor}. O(n) time, one
+/// allocation.
+Range floorRange(std::span<const double> values, double floor, double cutoffRatio);
+
 }  // namespace af

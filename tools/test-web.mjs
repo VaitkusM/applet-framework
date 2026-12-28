@@ -348,7 +348,14 @@ const tests = {
                               wireframe: false, handles: false, isolines: 0 });
 
     // The colours along the middle of the square: at `count` places, as [t, r, g, b] with t from 0 to 1 across it.
-    const left = await call('camera.project', { point: [0, 0.5, 0] }), right = await call('camera.project', { point: [1, 0.5, 0] });
+    // (camera.fit takes effect with the next frame: wait for it.)
+    let left, right;
+    for (let attempt = 0; attempt < 40; ++attempt) {
+      left = await call('camera.project', { point: [0, 0.5, 0] });
+      right = await call('camera.project', { point: [1, 0.5, 0] });
+      if (right.x - left.x > 200) break;
+      await new Promise((done) => setTimeout(done, 100));
+    }
     const row = (count) => page.evaluate(async (left, right, count) => {
       const png = af.call('screenshot').arrays.png;
       const bitmap = await createImageBitmap(new Blob([png], { type: 'image/png' }));
@@ -370,6 +377,43 @@ const tests = {
     // (Away from the changes of colour, which are a pixel or so wide.)
     const clear = (g) => Math.abs(g - Math.round(g)) > 0.08;
     const distinct = (colours) => new Set(colours.map((c) => c.slice(1).join())).size;
+
+    // The colour bar: at the left edge of the view, the largest value at the top; gone when switched off.
+    const pixel = (x, y) => page.evaluate(async (x, y) => {
+      const bitmap = await createImageBitmap(new Blob([af.call('screenshot').arrays.png], { type: 'image/png' }));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext('2d');
+      context.drawImage(bitmap, 0, 0);
+      const scale = bitmap.width / window.innerWidth;
+      return [...context.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data.slice(0, 3)];
+    }, x, y);
+    check('the colour bar is shown by default', before.colorBar === true, JSON.stringify(before.colorBar));
+    // (A view 600 high: the bar is 270 high, from y = 165 to 435, and 14 wide from x = 12.)
+    const top = await pixel(19, 168), middle = await pixel(19, 300), bottom = await pixel(19, 432);
+    check('the colour bar: red at the top, green in the middle, blue at the bottom',
+          top[0] > 240 && top[2] < 10 && near(middle, [0, 255, 0]) && bottom[2] > 240 && bottom[0] < 10, JSON.stringify([top, middle, bottom]));
+    await call('style.set', { colormap: 'viridis' });
+    const dark = await pixel(19, 432), bright = await pixel(19, 168);
+    check('the colour bar follows the colour map', dark[0] < 90 && dark[2] > 60 && dark[1] < 40 && bright[0] > 220 && bright[1] > 200 && bright[2] < 90, JSON.stringify([dark, bright]));
+    await call('style.set', { colormap: 'curvature', colorBar: false });
+    const without = await pixel(19, 300), background = await pixel(60, 560);
+    check('no colour bar when it is switched off', near(without, background), JSON.stringify([without, background]));
+    check('... and style.get says so', (await call('style.get')).colorBar === false);
+    check('colorBar must be true or false', (await fails('style.set', { colorBar: 'yes' })) !== null);
+    await call('style.set', { colorBar: true });
+    // A field with a least value: the range from there, blue there, and grey where it has no value.
+    await page.evaluate(() => af.call('mesh.setField', { name: 'square', field: 'd', floor: 0, label: 'the distance' }, { values: new Float64Array([0, 2, 2, 0]) }));
+    await call('style.set', { field: 'd', rangeMode: 'robust', cutoff: 0.001 });
+    const least = await pixel(left.x + 4, left.y), most = await pixel(right.x - 4, left.y), half = await pixel((left.x + right.x) / 2, left.y);
+    check('a field with a floor: blue at its least value, green in the middle, red at the largest',
+          least[2] > 200 && least[0] < 30 && half[1] > 200 && half[0] < 40 && half[2] < 40 && most[0] > 200 && most[2] < 30, JSON.stringify([least, half, most]));
+    await page.evaluate(() => af.call('mesh.setField', { name: 'square', field: 'd', floor: 0 }, { values: new Float64Array([0, NaN, 2, 0]) }));
+    // (Vertex 1, at the lower right, has none: the triangle below the diagonal is grey, the other keeps its colours.)
+    const none = await pixel(right.x - 30, left.y + 60), other = await pixel(left.x + 30, left.y - 60);
+    const grey = (c) => Math.abs(c[0] - c[1]) < 4 && Math.abs(c[1] - c[2]) < 4;
+    check('no value at a vertex: its triangle is grey, the other is not', grey(none) && none[0] > 60 && none[0] < 200 && !grey(other), JSON.stringify([none, other]));
+    check('floor must be a number', (await fails('mesh.setField', { name: 'square', field: 'e', floor: 'low' })) !== null);
+    await call('style.set', { field: 'x', rangeMode: 'manual', range: [-1, 1] });
 
     const continuous = await row(160);
     check('continuous: a colour per place', distinct(continuous) > 100, `${distinct(continuous)} colours`);

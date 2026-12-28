@@ -17,6 +17,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <limits>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -28,7 +30,25 @@ struct DrawContext {
   const View& view;
   const Style& style;
   Range fieldRange;  // colour-map range of style.field over the whole scene
+  // The value that Colormap::Curvature has green (Scene::fieldCenter).
+  double fieldCenter = 0.0;
 };
+
+// What an object can say about a scalar field of its own.
+struct FieldInfo {
+  // The least value the field can have, if it has one: a measure of
+  // distortion that is 0 (or 1) where there is none.  The automatic range of
+  // such a field starts there (RangeMode::Robust), and Colormap::Curvature
+  // runs from blue there over green in the middle of the range to red.
+  // Nothing for a signed field like a curvature.
+  std::optional<double> floor;
+  // What the colour bar calls the field; empty: by its name.
+  std::string label;
+};
+
+// In a scalar field: no value at this vertex.  Shading::Field draws the
+// triangles around it grey, and the range of the field does not count it.
+inline constexpr double kNoValue = std::numeric_limits<double>::quiet_NaN();
 
 // Depth biases (see Renderer::drawLines) that keep flat lines visible on the
 // surface they lie on, and flat points visible on those lines.
@@ -57,6 +77,8 @@ public:
   // The field as Shading::Field shows it with Style::smoothing passes: for
   // most objects the field itself.
   virtual std::span<const double> shownField(std::string_view name, int /*smoothing*/) const { return field(name); }
+  // What the object says about the named field (nothing, for most).
+  virtual FieldInfo fieldInfo(std::string_view /*name*/) const { return {}; }
 
   // Handles are points the user can pick and drag (mesh vertices, control
   // points).  Which ones are offered may depend on what `style` shows.
@@ -99,8 +121,10 @@ public:
   // Move the vertices of the current mesh; connectivity and custom fields are
   // kept, curvatures are recomputed when next needed.
   void setPoints(std::vector<Vec3> points, std::vector<Vec3> normals = {});
-  // Attach (or replace) a custom scalar field with one value per vertex.
-  void setField(std::string name, std::vector<double> values);
+  // Attach (or replace) a custom scalar field with one value per vertex
+  // (kNoValue: none at that vertex), and what there is to say about it.
+  void setField(std::string name, std::vector<double> values, FieldInfo info = {});
+  FieldInfo fieldInfo(std::string_view name) const override;
 
   // When true, the vertices act as handles while the wireframe is shown.
   bool editableVertices = false;
@@ -130,6 +154,7 @@ private:
   int uploadedNormalSmoothing_ = 0;
   int uploadedFieldSmoothing_ = 0;
   std::map<std::string, std::vector<double>, std::less<>> fields_;      // custom fields
+  std::map<std::string, FieldInfo, std::less<>> fieldInfo_;             // of the custom fields
   mutable std::map<std::string, std::vector<double>, std::less<>> derived_;  // cached curvatures
 
   // What the GPU buffers currently hold.
@@ -257,6 +282,11 @@ public:
   // Colour-map range of `style.field` over all visible objects, chosen as
   // `style.rangeMode` asks.  Cached until an object or the request changes.
   Range fieldRange(const Style& style) const;
+  // What the first visible object that has the field `name` says about it.
+  FieldInfo fieldInfo(std::string_view name) const;
+  // The value that Colormap::Curvature has green when `style.field` is shown
+  // over `range`: 0, or the middle of the range for a field with a floor.
+  double fieldCenter(const Style& style, Range range) const;
 
   // Draw all visible objects into `view`.  The renderer must already be
   // directed at the view (Renderer::setView).  If the style makes anything

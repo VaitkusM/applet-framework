@@ -94,4 +94,17 @@ Range symmetricRange(std::span<const double> values, double cutoffRatio) {
   return {-m, m};
 }
 
+Range floorRange(std::span<const double> values, double floor, double cutoffRatio) {
+  std::vector<double> finite;
+  finite.reserve(values.size());
+  std::copy_if(values.begin(), values.end(), std::back_inserter(finite),
+               [](double x) { return std::isfinite(x); });
+  const std::size_t n = finite.size();
+  if (n == 0) return {floor, floor};
+  const auto k = static_cast<std::size_t>(static_cast<double>(n) * std::clamp(cutoffRatio, 0.0, 1.0));
+  const auto nth = finite.begin() + static_cast<std::ptrdiff_t>(k ? n - k : n - 1);
+  std::nth_element(finite.begin(), nth, finite.end());
+  return {floor, std::max(*nth, floor)};
+}
+
 }  // namespace af

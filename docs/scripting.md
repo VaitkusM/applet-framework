@@ -317,7 +317,7 @@ listed result returns nothing (`null`, `None`, `nothing`).
 | `mesh.set` | `{name}` | `points` (N x 3), `triangles` (M x 3) | Adds the mesh, replacing an object of that name |
 | `mesh.get` | `{name}` | | arrays `points` (N x 3, f8), `triangles` (M x 3, u4) |
 | `mesh.setPoints` | `{name}` | `points` (N x 3) | Moves the vertices; the triangles stay |
-| `mesh.setField` | `{name, field}` | `values` (N) | Attaches a scalar per vertex under the name `field` |
+| `mesh.setField` | `{name, field, floor?, label?}` | `values` (N) | Attaches a scalar per vertex under the name `field`. A value that is NaN means "none at this vertex": the triangles around it are drawn grey and the range does not count it. `floor`: the least value the field can have (0 for a measure of distortion, say); its automatic range then starts there and the blue – green – red colours run from blue there. `label`: what the colour bar calls the field |
 | `mesh.getField` | `{name, field, smoothing?}` | | array `values` (N, f8). `"mean"` and `"gauss"` are the built-in curvatures; with `smoothing` (0 to 50) as they are shown with that many Laplace passes |
 | `lines.set` | `{name, color?, width?, closed?}` | `points` (N x 3: a polyline) or `segments` (2N x 3: N separate segments) | `width` in pixels; `closed` joins the ends of a polyline |
 | `points.set` | `{name, color?, size?}` | `points` (N x 3) | `size` in pixels |
@@ -342,13 +342,14 @@ Style options (an unknown key is an error, and so is a value out of range):
 | `solid`, `wireframe`, `handles` | booleans: filled triangles, edges, control points / control net |
 | `color` | `[r, g, b]`, the surface colour of plain shading |
 | `field` | name of the scalar field shown by `shading: "field"`: `"mean"`, `"gauss"` or one set with `mesh.setField` |
-| `colormap` | `"curvature"` (blue – green – red, diverging) or `"viridis"` |
-| `rangeMode` | `"robust"` (symmetric about 0, ignoring a fraction `cutoff` of extreme values), `"minmax"` or `"manual"` |
+| `colormap` | `"curvature"` (blue – green – red: green at 0, or, for a field with a `floor`, blue there and green in the middle of the range) or `"viridis"` |
+| `rangeMode` | `"robust"` (symmetric about 0, ignoring a fraction `cutoff` of extreme values; for a field with a `floor`, from the floor up, ignoring that fraction of the largest values), `"minmax"` or `"manual"` |
 | `cutoff` | number from 0 to 0.5, for `"robust"` (default 0.05) |
 | `range` | `[min, max]`, for `"manual"`; without it, a change to `"manual"` starts from the range in effect (the robust or the min – max one) |
 | `isolines` | number of iso-lines across the range (0: none) |
 | `banding` | how the colours follow the field: `"continuous"` (the colour map), `"quantized"` (`bands` colours of the map: colour *i* for the *i*-th of `bands` equal parts of the range, and that of the map at *i* / (`bands` − 1) of the range) or `"striped"` (white and blue in turn, `bands` pairs across the range and on beyond it: a change of colour every (max − min) / (2 `bands`)). Quantized and striped maps are not shaded by the light |
 | `bands` | integer from 2 to 256, for `"quantized"` and `"striped"` (default 8) |
+| `colorBar` | `true` (default) or `false`: the colours of the field with their values, as a bar at the left edge of the main view while a field is shown |
 | `smoothing` | Laplace passes (0 to 50; 0: none) over what is estimated from the triangles of a mesh: the fields `"mean"` and `"gauss"`, and the normals of `"isophotes"` and `"environment"`. Fields attached and normals given are shown as they are |
 | `slicingDirection`, `slicingScale` | `[x, y, z]` and stripes per world unit, for `"slicing"` |
 | `solidMarkers` | `true`: control points as spheres, control nets and curves as cylinders; `false`: flat dots and lines |

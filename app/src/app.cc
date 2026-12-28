@@ -2,6 +2,7 @@
 
 #include <af/commands.hh>
 #include <af/gl.hh>
+#include <af/panels.hh>
 
 #include <GLFW/glfw3.h>
 #include <imgui_impl_glfw.h>
@@ -299,6 +300,16 @@ void App::Impl::drawFrame(App& app) {
     }
   }
 
+  // The colours of the field with their values, while a field shows.
+  if (style.shading == Shading::Field && style.colorBar) {
+    bool shown = false;
+    for (const auto& object : app.scene.objects) shown = shown || (object->visible && !object->field(style.field).empty());
+    if (shown) {
+      const Range range = app.scene.fieldRange(style);
+      const FieldInfo info = app.scene.fieldInfo(style.field);
+      panels::colorBar(style, range, app.scene.fieldCenter(style, range), app.view.rect, info.label.empty() ? style.field : info.label);
+    }
+  }
   if (glfwGetTime() < statusUntil) {
     const ImVec2 at{app.view.rect.x + 10.0f, app.view.rect.y + app.view.rect.h - ImGui::GetFontSize() - 10.0f};
     ImGui::GetBackgroundDrawList()->AddText(at, IM_COL32(255, 255, 255, 230), statusText.c_str());

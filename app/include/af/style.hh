@@ -42,7 +42,10 @@ enum class Banding {
 
 // How the value range of the displayed field is chosen.
 enum class RangeMode {
-  Robust,  // symmetric about 0, ignoring the `cutoff` fraction of extreme values
+  // Symmetric about 0, ignoring the `cutoff` fraction of extreme values.  Of
+  // a field with a least value (Object::fieldFloor): from that value, to the
+  // one that all but the `cutoff` fraction of the values are below.
+  Robust,
   MinMax,  // the exact minimum and maximum
   Manual,  // `range` as set by the user
 };
@@ -67,6 +70,9 @@ struct Style {
   int isolines = 0;            // number of iso-lines drawn across the range (0 = none)
   Banding banding = Banding::Continuous;
   int bands = 8;               // Banding::Quantized, Striped: n (limits::kMinBands to kMaxBands)
+  // The colours of the field with their values, as a bar at the right edge
+  // of the main view (panels::colorBar; App draws it while the field shows).
+  bool colorBar = true;
 
   // Laplace smoothing, as a number of passes (0: none; af::laplaceSmoothed),
   // of what is estimated from the triangles of a mesh and shows their noise:

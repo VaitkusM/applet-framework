@@ -164,3 +164,47 @@ TEST_CASE("smoothing: the curvatures and normals estimated from a mesh, and noth
   object->setMesh(mesh, normals);
   CHECK(std::equal(normals.begin(), normals.end(), object->shownNormals(4).begin()));
 }
+
+TEST_CASE("a field with a least value: its range, its centre, and vertices without a value") {
+  af::Scene scene;
+  auto a = square(scene, 1.0);
+  af::Style style;
+  style.shading = af::Shading::Field;
+  style.field = "d";
+  style.rangeMode = af::RangeMode::Robust;
+  style.cutoff = 0.0;
+  // A signed field: symmetric about 0, green at 0.
+  a->setField("d", {0.5, 3.0, 1.0, 2.0});
+  CHECK(scene.fieldRange(style).min == -3.0);
+  CHECK(scene.fieldRange(style).max == 3.0);
+  CHECK(scene.fieldCenter(style, scene.fieldRange(style)) == 0.0);
+  CHECK(!scene.fieldInfo("d").floor);
+  CHECK(scene.fieldInfo("d").label.empty());
+  // The same values as a field from 0 up: from 0, green in the middle.
+  a->setField("d", {0.5, 3.0, 1.0, 2.0}, {0.0, "distortion"});
+  CHECK(scene.fieldRange(style).min == 0.0);
+  CHECK(scene.fieldRange(style).max == 3.0);
+  CHECK(scene.fieldCenter(style, scene.fieldRange(style)) == 1.5);
+  CHECK(scene.fieldInfo("d").floor == 0.0);
+  CHECK(scene.fieldInfo("d").label == "distortion");
+  // No value at a vertex: not in the range, of either kind.
+  a->setField("d", {0.5, af::kNoValue, 1.0, 2.0}, {0.0, ""});
+  CHECK(scene.fieldRange(style).max == 2.0);
+  style.rangeMode = af::RangeMode::MinMax;
+  CHECK(scene.fieldRange(style).min == 0.5);
+  CHECK(scene.fieldRange(style).max == 2.0);
+  // A manual range keeps its ends; the centre of a floored field is its middle.
+  style.rangeMode = af::RangeMode::Manual;
+  style.range = {1.0, 4.0};
+  CHECK(scene.fieldCenter(style, scene.fieldRange(style)) == 2.5);
+  // Set again without the information: a signed field again.  Other fields say nothing.
+  a->setField("d", {0.5, 3.0, 1.0, 2.0});
+  CHECK(!scene.fieldInfo("d").floor);
+  CHECK(!scene.fieldInfo("f").floor);
+  CHECK(!scene.fieldInfo("mean").floor);
+  CHECK_THROWS_AS(a->setField("d", {1, 2, 3, 4}, {af::kNoValue, ""}), af::Error);
+  // An object that is hidden has no say.
+  a->setField("d", {0.5, 3.0, 1.0, 2.0}, {0.0, "distortion"});
+  a->visible = false;
+  CHECK(!scene.fieldInfo("d").floor);
+}

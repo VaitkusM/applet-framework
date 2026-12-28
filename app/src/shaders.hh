@@ -21,6 +21,7 @@ out vec3 vWorld;   // world-space position
 out vec3 vEye;     // eye-space position
 out vec3 vNormal;  // eye-space normal (not normalised)
 out float vScalar;
+out float vNoValue;  // above 0: a vertex of the triangle has no value of the field
 
 void main() {
   vec4 world = uModel * vec4(aPosition, 1.0);
@@ -28,7 +29,10 @@ void main() {
   vWorld = world.xyz;
   vEye = eye.xyz;
   vNormal = mat3(uView * uModel) * aNormal;  // rigid motion + uniform scale only
-  vScalar = aScalar;
+  // (af::kNoValue arrives as 1e30: see MeshBuffers::setScalars.)
+  bool none = aScalar > 1e29;
+  vScalar = none ? 0.0 : aScalar;
+  vNoValue = none ? 1.0 : 0.0;
   gl_Position = uProjection * eye;
 }
 )glsl";
@@ -38,6 +42,7 @@ in vec3 vWorld;
 in vec3 vEye;
 in vec3 vNormal;
 in float vScalar;
+in float vNoValue;
 
 // Values of af::Shading, plus FLAT for unlit single-colour drawing.
 const int PLAIN = 0, FIELD = 1, SLICING = 2, ISOPHOTES = 3, ENVIRONMENT = 4, FLAT = 5;
@@ -50,6 +55,7 @@ uniform int uShading;
 uniform vec3 uColor;            // PLAIN, FLAT
 uniform int uColormap;          // FIELD
 uniform vec2 uRange;            // FIELD: (min, max) of the colour map
+uniform float uCenter;          // FIELD, CURVATURE: the value that is green
 uniform float uIsoStep;         // FIELD: scalar distance between iso-lines, 0 = none
 uniform int uBanding;           // FIELD
 uniform float uBands;           // FIELD, QUANTIZED and STRIPED: af::Style::bands (2 or more)
@@ -77,14 +83,18 @@ vec3 hue(float h) {
   return vec3(0.0, x, 1.0);
 }
 
-// Diverging map of the reference viewer: green at 0, red at max, blue at min.
-vec3 curvatureColor(float d) {
+// Diverging map of the reference viewer: green at the centre (0 for a
+// curvature), red at max, blue at min.  As af::curvatureColor.
+vec3 curvatureColor(float value) {
+  float d = value - uCenter;
   if (d == 0.0) return hue(120.0);  // also for the range {0, 0} of a field that vanishes everywhere
   if (d < 0.0) {
-    float a = uRange.x != 0.0 ? clamp(d / uRange.x, 0.0, 1.0) : 1.0;
+    float end = uRange.x - uCenter;
+    float a = end != 0.0 ? clamp(d / end, 0.0, 1.0) : 1.0;
     return hue(120.0 + 120.0 * a);
   }
-  float a = uRange.y != 0.0 ? clamp(d / uRange.y, 0.0, 1.0) : 1.0;
+  float end = uRange.y - uCenter;
+  float a = end != 0.0 ? clamp(d / end, 0.0, 1.0) : 1.0;
   return hue(120.0 * (1.0 - a));
 }
 
@@ -133,6 +143,9 @@ void main() {
   vec3 color;
   if (uShading == PLAIN) {
     color = lit(uColor);
+  } else if (uShading == FIELD && vNoValue > 0.0) {
+    // A triangle with a vertex that has no value: grey, lit.
+    color = lit(vec3(0.55));
   } else if (uShading == FIELD) {
     float span = uRange.y - uRange.x;
     if (uBanding == CONTINUOUS || !(span > 0.0)) {

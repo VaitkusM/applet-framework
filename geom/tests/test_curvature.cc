@@ -226,3 +226,28 @@ TEST_CASE("symmetricRange") {
     }
   }
 }
+
+TEST_CASE("floorRange") {
+  // Sorted: 1 1.5 2 3 4 5 6 7 8 20.
+  const std::vector<double> values{4, 1, 20, 2, 8, 1.5, 3, 7, 5, 6};
+  const auto check = [&](double cutoff, double expected) {
+    const Range range = floorRange(values, 1.0, cutoff);
+    CHECK(range.min == 1.0);
+    CHECK(range.max == expected);
+  };
+  check(0.0, 20);  // k = 0: the largest
+  check(0.1, 20);  // k = 1: sorted[9]
+  check(0.2, 8);   // k = 2: sorted[8]
+  check(0.5, 5);   // k = 5: sorted[5]
+  check(1.0, 1);   // k = 10: sorted[0]
+  // Never below the floor; values that are not numbers do not count.
+  const double nan = std::numeric_limits<double>::quiet_NaN(), inf = std::numeric_limits<double>::infinity();
+  CHECK(floorRange(std::vector<double>{0.2, 0.5}, 1.0, 0.0).max == 1.0);
+  const Range some = floorRange(std::vector<double>{nan, 3.0, inf, 2.0, nan}, 0.0, 0.0);
+  CHECK(some.min == 0.0);
+  CHECK(some.max == 3.0);
+  const Range none = floorRange(std::vector<double>{nan, inf}, 2.5, 0.05);
+  CHECK(none.min == 2.5);
+  CHECK(none.max == 2.5);
+  CHECK(floorRange({}, 0.0, 0.05).max == 0.0);
+}

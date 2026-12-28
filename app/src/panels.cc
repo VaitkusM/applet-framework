@@ -1,12 +1,66 @@
 #include <af/panels.hh>
 
+#include <af/geom/color.hh>
+
 #include <imgui.h>
 
 #include <algorithm>
 #include <cfloat>
+#include <cstdio>
+#include <string>
 #include <vector>
 
 namespace af::panels {
+
+void colorBar(const Style& style, Range range, double center, const Rect& view, std::string_view title) {
+  if (style.shading != Shading::Field) return;
+  ImDrawList* draw = ImGui::GetBackgroundDrawList();
+  const float font = ImGui::GetFontSize();
+  const float width = 14.0f, height = std::clamp(view.h * 0.45f, 60.0f, 280.0f);
+  if (view.h < height + 4 * font || view.w < 120.0f) return;  // no room
+  const float x = view.x + 12.0f, top = view.y + (view.h - height) / 2;
+  const double span = range.max - range.min;
+  const auto color = [&](double value) {
+    const Vec3 c = style.colormap == Colormap::Curvature ? curvatureColor(value, range, center)
+                                                         : viridisColor(span != 0 ? (value - range.min) / span : 0.0);
+    return IM_COL32(int(c.x() * 255 + 0.5), int(c.y() * 255 + 0.5), int(c.z() * 255 + 0.5), 255);
+  };
+  // The largest value at the top.  y of a place t in [0, 1] of the range:
+  const auto at = [&](double t) { return top + height * float(1.0 - t); };
+  const int bands = std::clamp(style.bands, limits::kMinBands, limits::kMaxBands);
+  if (style.banding == Banding::Quantized && span > 0) {
+    // Colour i of n: that of the map at i / (n - 1) of the range (as the shader has it).
+    for (int i = 0; i < bands; ++i)
+      draw->AddRectFilled({x, at(double(i + 1) / bands)}, {x + width, at(double(i) / bands)},
+                          color(range.min + span * i / (bands - 1)));
+  } else if (style.banding == Banding::Striped && span > 0) {
+    // White for the first half of each step, blue for the second.
+    for (int i = 0; i < 2 * bands; ++i)
+      draw->AddRectFilled({x, at(double(i + 1) / (2 * bands))}, {x + width, at(double(i) / (2 * bands))},
+                          i % 2 ? IM_COL32(0, 0, 255, 255) : IM_COL32(255, 255, 255, 255));
+  } else {
+    const int pieces = 64;
+    for (int i = 0; i < pieces; ++i) {
+      const ImU32 low = color(range.min + span * i / pieces), high = color(range.min + span * (i + 1) / pieces);
+      draw->AddRectFilledMultiColor({x, at(double(i + 1) / pieces)}, {x + width, at(double(i) / pieces)}, high, high, low, low);
+    }
+  }
+  draw->AddRect({x - 1, top - 1}, {x + width + 1, top + height + 1}, IM_COL32(20, 20, 20, 255));
+  // Values at five places, and the name of the field over the bar.
+  const auto text = [&](ImVec2 where, const char* what) {
+    draw->AddText({where.x + 1, where.y + 1}, IM_COL32(0, 0, 0, 200), what);
+    draw->AddText(where, IM_COL32(255, 255, 255, 235), what);
+  };
+  for (int i = 0; i <= 4; ++i) {
+    const float y = at(i / 4.0);
+    draw->AddLine({x + width, y}, {x + width + 4, y}, IM_COL32(235, 235, 235, 255));
+    char label[32];
+    std::snprintf(label, sizeof label, "%.3g", range.min + span * i / 4);
+    text({x + width + 7, y - font / 2}, label);
+  }
+  const std::string name(title);
+  text({x, top - 1.5f * font}, name.c_str());
+}
 
 bool display(Style& style, std::span<const char* const> fields, bool controlNetToggle, const Scene* scene) {
   static constexpr const char* kDefaultFields[] = {"mean", "gauss"};
@@ -45,7 +99,7 @@ bool display(Style& style, std::span<const char* const> fields, bool controlNetT
       style.colormap = Colormap(colormap);
       changed = true;
     }
-    static constexpr const char* kRangeModes[] = {"Robust (symmetric)", "Min - max", "Manual"};
+    static constexpr const char* kRangeModes[] = {"Robust", "Min - max", "Manual"};
     int mode = int(style.rangeMode);
     if (ImGui::Combo("Range", &mode, kRangeModes, IM_ARRAYSIZE(kRangeModes))) {
       // A manual range starts from the one that was shown.
@@ -67,6 +121,9 @@ bool display(Style& style, std::span<const char* const> fields, bool controlNetT
       }
     }
     changed |= ImGui::SliderInt("Iso-lines", &style.isolines, 0, 40, "%d", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SameLine();
+    changed |= ImGui::Checkbox("Colour bar", &style.colorBar);
+    ImGui::SetItemTooltip("The colours with their values, at the left edge of the view");
     static constexpr const char* kBandings[] = {"Continuous", "Quantized", "Striped"};
     int banding = int(style.banding);
     if (ImGui::Combo("Scale", &banding, kBandings, IM_ARRAYSIZE(kBandings))) {

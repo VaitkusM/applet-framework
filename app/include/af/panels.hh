@@ -17,6 +17,12 @@ namespace af::panels {
 // leaves it out.  `scene`: what the style is shown on; with it, a change of
 // the range to "Manual" starts from the range that was in effect (the
 // robust or the min - max one of the scene) instead of the last manual one.
+// The colours of the field that `style` shows, with their values: a bar at
+// the left edge of `view` (pixels), drawn behind the windows.  `range` and
+// `center` as the scene has them (Scene::fieldRange, fieldCenter); `title`
+// is written over it.  Nothing unless style.shading is Shading::Field.
+void colorBar(const Style& style, Range range, double center, const Rect& view, std::string_view title);
+
 bool display(Style& style, std::span<const char* const> fields = {}, bool controlNetToggle = true,
              const Scene* scene = nullptr);
 

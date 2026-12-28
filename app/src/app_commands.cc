@@ -49,6 +49,7 @@ Json styleToJson(const Style& s) {
   j["isolines"] = s.isolines;
   j["banding"] = kBandingNames[int(s.banding)];
   j["bands"] = s.bands;
+  j["colorBar"] = s.colorBar;
   j["smoothing"] = s.smoothing;
   j["slicingDirection"] = toJson(s.slicingDirection);
   j["slicingScale"] = s.slicingScale;
@@ -94,6 +95,8 @@ void styleFromJson(const Json& j, Style& s) {
       if (s.isolines < 0) throw Error("isolines must not be negative");
     } else if (key == "banding") {
       s.banding = parseEnum<Banding>(value, kBandingNames, "banding");
+    } else if (key == "colorBar") {
+      s.colorBar = value.get<bool>();
     } else if (key == "bands") {
       s.bands = value.get<int>();
       if (s.bands < limits::kMinBands || s.bands > limits::kMaxBands) throw Error("bands must be from 2 to 256");
@@ -302,12 +305,20 @@ Example: {"name": "m"} + points)",
 Arguments:
   name: string - the mesh
   field: string - what to call the field
+  floor: number, optional - the least value the field can have (0 for a measure of distortion, say): its automatic range then starts there, and the blue - green - red colours run from blue there
+  label: string, optional - what the colour bar calls the field (default: its name)
 Arrays:
-  values: N numbers - one per vertex
+  values: N numbers - one per vertex; NaN: no value at that vertex (the triangles around it are drawn grey)
 Example: {"name": "m", "field": "height"} + values)",
       [this](const Json& args, const Arrays& arrays) {
+        FieldInfo info;
+        if (args.contains("floor")) {
+          if (!args["floor"].is_number()) throw Error("floor must be a number");
+          info.floor = args["floor"].get<double>();
+        }
+        if (args.contains("label")) info.label = args["label"].get<std::string>();
         findObject<MeshObject>(scene, args)->setField(args.at("field").get<std::string>(),
-                                                     arrays.get<double>("values"));
+                                                     arrays.get<double>("values"), std::move(info));
         return Reply{};
       });
   query("mesh.getField", R"(Get a scalar field of a mesh.
@@ -389,13 +400,14 @@ Arguments (all optional):
   solid, wireframe, handles: true or false - filled triangles; triangle edges; control points and control nets
   color: [r, g, b] - the surface colour of plain shading
   field: string - the scalar field that shading "field" shows: "mean", "gauss" or one attached with mesh.setField
-  colormap: "curvature" (blue - green - red) or "viridis"
-  rangeMode: "robust" (symmetric about 0, a fraction cutoff of extreme values ignored), "minmax" or "manual"
+  colormap: "curvature" (blue - green - red, green at 0; of a field with a least value blue there and green in the middle of the range) or "viridis"
+  rangeMode: "robust" (symmetric about 0, a fraction cutoff of extreme values ignored; of a field with a least value - see mesh.setField - from that value up, the same fraction of the largest values ignored), "minmax" or "manual"
   cutoff: number from 0 to 0.5 - for rangeMode "robust"
   range: [min, max] - for rangeMode "manual"; without it, a change to "manual" starts from the range in effect (the robust or the min - max one)
   isolines: integer, 0 or more - iso-lines across the range of the field
   banding: "continuous" (the colour map), "quantized" (`bands` colours of the map, each for an equal part of the range) or "striped" (white and blue in turn, `bands` pairs across the range and on beyond it) - how the colours follow the field; the last two are not shaded by the light
   bands: integer from 2 to 256 - for "quantized" and "striped" (default 8)
+  colorBar: true or false - the colours of the field with their values, as a bar at the left edge of the main view
   smoothing: integer from 0 to 50 - Laplace passes over what is estimated from the triangles of a mesh: the fields "mean" and "gauss", and the normals of the shadings "isophotes" and "environment" (0: none; fields attached and normals given are shown as they are)
   slicingDirection: [x, y, z] - for shading "slicing"
   slicingScale: number, 0 or more - stripe pairs per unit length
